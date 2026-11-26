@@ -1,0 +1,3 @@
+https://ajuda.omie.com.br/pt-BR/articles/499061-obtendo-a-chave-de-acesso-para-integracoes-de-api
+
+https://developer.omie.com.br/service-list/

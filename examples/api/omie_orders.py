@@ -1,12 +1,18 @@
 import logging
+import os
 from smartx_rfid.api.omie import ApiOmie
 import asyncio
+from dotenv import load_dotenv
 
+load_dotenv()
 logging.basicConfig(level=logging.INFO)
 
+OMIE_APP_KEY = os.getenv("OMIE_APP_KEY")
+OMIE_APP_SECRET = os.getenv("OMIE_APP_SECRET")
+
 omie = ApiOmie(
-    app_key="1318987347678",
-    app_secret="8b7293a77ae7773a5e9e638f5af46fd2",
+    app_key=OMIE_APP_KEY,
+    app_secret=OMIE_APP_SECRET,
 )
 
 
