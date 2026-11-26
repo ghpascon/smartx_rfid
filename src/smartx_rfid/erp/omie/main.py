@@ -6,7 +6,7 @@ Credentials accepted by :class:`OmieERP`:
 * ``{"app_key": "...", "app_secret": "..."}``
 * ``"app_key:app_secret"`` (compact string form)
 
-Every Omie call is ``POST {base_url}{service}/`` with the body
+Every Omie call is ``POST {base_url}/{service}/`` with the body
 ``{"call": <Method>, "app_key": ..., "app_secret": ..., "param": [{...}]}``.
 Business errors come back as ``{"faultstring": "...", "faultcode": "..."}`` and
 are translated to the standard exceptions.
@@ -78,12 +78,13 @@ class OmieERP(BaseERP):
     required_credentials: ClassVar[tuple[str, ...]] = ("app_key", "app_secret")
     capabilities: ClassVar[frozenset[Capability]] = frozenset({Capability.STOCK})
     max_page_size: ClassVar[int] = 100
+    default_base_url: ClassVar[str | None] = DEFAULT_BASE_URL
 
     def __init__(
         self,
         credentials: str | Mapping[str, Any],
         *,
-        base_url: str = DEFAULT_BASE_URL,
+        base_url: str | None = None,
         max_concurrency: int = 4,
         timeout: float = 30.0,
         max_retries: int = 3,
@@ -96,8 +97,9 @@ class OmieERP(BaseERP):
                 ``get_order``/``list_orders`` fetch the customer (cached, one call per distinct id) to
                 fill ``Order.customer_name``. Use ``False`` to skip the extra requests.
         """
-        super().__init__(credentials, timeout=timeout, max_retries=max_retries, http_client=http_client)
-        self.base_url = base_url if base_url.endswith("/") else f"{base_url}/"
+        super().__init__(
+            credentials, base_url=base_url, timeout=timeout, max_retries=max_retries, http_client=http_client
+        )
         self.include_customer_name = include_customer_name
         self._semaphore = asyncio.Semaphore(max(1, max_concurrency))
         self._customer_names: dict[str, str | None] = {}
@@ -128,7 +130,7 @@ class OmieERP(BaseERP):
             "app_secret": self._credentials["app_secret"],
             "param": [params or {}],
         }
-        url = f"{self.base_url}{service.strip('/')}/"
+        url = f"{self.base_url}/{service.strip('/')}/"
         async with self._semaphore:
             response = await self.http.send("POST", url, json=body, headers={"Content-Type": "application/json"})
 

@@ -27,3 +27,4 @@ from .models import (
     StockBalance,
 )
 from .omie import OmieERP
+from .onclick import OnClickERP

@@ -38,7 +38,9 @@ from .models import (
 # adapters are only loaded when requested.
 _BUILTIN_PROVIDERS: dict[str, str] = {
     "omie": "smartx_rfid.erp.omie:OmieERP",
+    "onclick": "smartx_rfid.erp.onclick:OnClickERP",
 }
+_ALIASES: dict[str, str] = {"on_click": "onclick"}
 _CUSTOM_PROVIDERS: dict[str, type[BaseERP]] = {}
 
 
@@ -52,6 +54,7 @@ class ERPManager:
         provider: str,
         credentials: Credentials,
         *,
+        url: str | None = None,
         timeout: float = 30.0,
         max_retries: int = 3,
         http_client: httpx.AsyncClient | None = None,
@@ -62,6 +65,8 @@ class ERPManager:
             provider: ERP name (see :meth:`available_providers`), e.g. ``"omie"``.
             credentials: ``str`` for single-secret ERPs (token/key) or ``dict`` when several
                 values are needed (user/password, app_key/app_secret, tenant...).
+            url: API base URL. Optional when the ERP has a public default (e.g. Omie);
+                mandatory for self-hosted ERPs (e.g. OnClick).
             timeout: HTTP timeout in seconds.
             max_retries: retries for transient failures (network, 429, 502-504).
             http_client: optional shared ``httpx.AsyncClient`` (not closed by the manager).
@@ -71,6 +76,7 @@ class ERPManager:
         self.provider = adapter_cls.name or _normalize_name(provider)
         self.adapter: BaseERP = adapter_cls(
             credentials,
+            base_url=url,
             timeout=timeout,
             max_retries=max_retries,
             http_client=http_client,
@@ -95,6 +101,7 @@ class ERPManager:
     @classmethod
     def get_provider_class(cls, provider: str) -> type[BaseERP]:
         key = _normalize_name(provider)
+        key = _ALIASES.get(key, key)
         if key in _CUSTOM_PROVIDERS:
             return _CUSTOM_PROVIDERS[key]
         target = _BUILTIN_PROVIDERS.get(key)

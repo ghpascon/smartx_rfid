@@ -60,16 +60,26 @@ class BaseERP(ABC):
     #: Hard limit of records per page accepted by the ERP.
     max_page_size: ClassVar[int] = 100
     default_page_size: ClassVar[int] = 50
+    #: Public API URL used when none is given. ``None`` means the URL is mandatory (self-hosted ERPs).
+    default_base_url: ClassVar[str | None] = None
 
     def __init__(
         self,
         credentials: Credentials,
         *,
+        base_url: str | None = None,
         timeout: float = 30.0,
         max_retries: int = 3,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self._credentials = self.parse_credentials(credentials)
+        url = (base_url or self.default_base_url or "").strip().rstrip("/")
+        if not url:
+            raise ERPConfigurationError(
+                f"Provider '{self.name}' has no default URL; pass the ERP url", provider=self.name
+            )
+        #: API root without trailing slash.
+        self.base_url = url
         self.http = ERPHttpClient(self.name, timeout=timeout, max_retries=max_retries, client=http_client)
 
     # ------------------------------------------------------------------ #
