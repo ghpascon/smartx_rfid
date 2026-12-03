@@ -6,13 +6,15 @@ demo_server_url = "https://demo.smtx.com.br:6100/req"
 
 
 class ApiXtrack:
-    def __init__(self, base_url: str, timeout: int = 120):
+    def __init__(self, base_url: str, api_key: str | None = None, timeout: int = 120):
         logging.info(f"[ XTRACK ] Initializing ApiXtrack with base_url: {base_url} and timeout: {timeout}")
         self.base_url = base_url
+        self.api_key = api_key
         self.timeout = timeout
 
     async def get(self, endpoint: str | None = None, params: dict = None, headers: dict = None, url: str | None = None):
         url = url or (f"{self.base_url}/{endpoint}" if endpoint else self.base_url)
+        headers = {**(headers or {}), **({"api_key": self.api_key} if self.api_key else {})}
         logging.info(f"[ XTRACK ] GET request to {url} with params: {params} and headers: {headers}")
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             try:
@@ -39,6 +41,7 @@ class ApiXtrack:
         url: str | None = None,
     ):
         url = url or (f"{self.base_url}/{endpoint}" if endpoint else self.base_url)
+        headers = {**(headers or {}), **({"api_key": self.api_key} if self.api_key else {})}
         logging.info(f"[ XTRACK ] POST request to {url} with data: {data}, json: {json} and headers: {headers}")
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             try:

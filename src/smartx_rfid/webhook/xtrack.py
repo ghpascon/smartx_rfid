@@ -10,6 +10,7 @@ class WebhookXtrack:
     def __init__(
         self,
         url: str,
+        api_key: str | None = None,
         timeout: float = 5,
         batch_time: float = 3.0,
         queue_limit: int = 100,
@@ -22,6 +23,7 @@ class WebhookXtrack:
         pool_timeout: Optional[float] = None,
     ):
         self.url = url
+        self.api_key = api_key
         self.timeout = float(timeout)
         self.batch_time = batch_time
         self.queue_limit = queue_limit
@@ -101,11 +103,14 @@ class WebhookXtrack:
         for attempt in range(1, max_attempts + 1):
             started_at = time.perf_counter()
             try:
+                headers = {"Content-Type": "application/xml"}
+                if self.api_key:
+                    headers["api_key"] = self.api_key
                 async with httpx.AsyncClient() as client:
                     resp = await client.post(
                         self.url,
                         content=payload,
-                        headers={"Content-Type": "application/xml"},
+                        headers=headers,
                         timeout=self._http_timeout,
                     )
 
