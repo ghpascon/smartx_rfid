@@ -20,6 +20,9 @@
             "mysql": "mysql+aiomysql://user:password@localhost:3306/mydatabase",
             "sqlite": "sqlite+aiosqlite:///./mydatabase.db"
         },
+        "sync_connection_string_examples": {
+            "firebird": "firebird+firebird://SYSDBA:password@localhost:3050///var/lib/firebird/data/mydatabase.fdb?charset=UTF8"
+        },
         "filter_operators": [
             "eq",
             "ne",
@@ -34,7 +37,7 @@
         "possible_vars": {
             "dispatch_type": "string — 'sql' (required)",
             "on_event": "string — event name to match (required)",
-            "connection_string": "string — async DB connection string (e.g., postgresql+asyncpg://user:pass@host/db)",
+            "connection_string": "string — SQLAlchemy connection string (async for PostgreSQL/MySQL/SQLite; Firebird uses firebird+firebird://)",
             "query": "string — SQL statement with named params (e.g., :device)",
             "params": "object — mapping of param names to template values (supports placeholders)",
             "allow_batches": "boolean — whether this dispatch should be batched (default true)",

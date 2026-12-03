@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import oracledb
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 
@@ -66,7 +67,7 @@ class SqlDispatcher:
 
         self._queue: asyncio.Queue[_SqlItem | object] = asyncio.Queue(maxsize=self.queue_max_size)
         self._batches: dict[_SqlBatchKey, list[_SqlItem]] = {}
-        self._engines: dict[str, AsyncEngine] = {}
+        self._engines: dict[str, AsyncEngine | Engine] = {}
         self._stmt_cache: dict[str, Any] = {}
         self._task: asyncio.Task | None = None
 
@@ -103,7 +104,10 @@ class SqlDispatcher:
         for key in set(self._engines) - active_connections:
             try:
                 engine = self._engines.pop(key)
-                asyncio.create_task(engine.dispose())
+                if isinstance(engine, AsyncEngine):
+                    asyncio.create_task(engine.dispose())
+                else:
+                    asyncio.create_task(asyncio.to_thread(engine.dispose))
                 logger.debug("SQL engine disposed: %s", key)
             except Exception:
                 logger.debug("Error disposing SQL engine: %s", key, exc_info=True)
@@ -111,7 +115,10 @@ class SqlDispatcher:
     async def dispose_all(self) -> None:
         for engine in self._engines.values():
             try:
-                await engine.dispose()
+                if isinstance(engine, AsyncEngine):
+                    await engine.dispose()
+                else:
+                    await asyncio.to_thread(engine.dispose)
             except Exception:
                 logger.debug("Error disposing SQL engine during shutdown", exc_info=True)
         self._engines.clear()
@@ -215,9 +222,18 @@ class SqlDispatcher:
         if stmt is None:
             stmt = text(query)
             self._stmt_cache[query] = stmt
-        async with engine.connect() as conn:
-            await conn.execute(stmt, params_list)
-            await conn.commit()
+        if isinstance(engine, AsyncEngine):
+            async with engine.connect() as conn:
+                await conn.execute(stmt, params_list)
+                await conn.commit()
+        else:
+            await asyncio.to_thread(self._execute_sync_many, engine, stmt, params_list)
+
+    @staticmethod
+    def _execute_sync_many(engine: Engine, statement: Any, params_list: list[dict[str, Any]]) -> None:
+        with engine.connect() as conn:
+            conn.execute(statement, params_list)
+            conn.commit()
 
     def _create_engine(self, connection_string: str):
         kwargs = {
@@ -236,7 +252,10 @@ class SqlDispatcher:
                 }
             )
 
-        engine = create_async_engine(connection_string, **kwargs)
+        if connection_string.startswith("firebird"):
+            engine = create_engine(connection_string, **kwargs)
+        else:
+            engine = create_async_engine(connection_string, **kwargs)
 
         self._engines[connection_string] = engine
         return engine

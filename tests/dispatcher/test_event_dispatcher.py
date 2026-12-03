@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 import time
 
 import pytest
@@ -20,6 +21,81 @@ def test_shutdown_callback_is_noop_when_dispatcher_is_not_running(tmp_path, monk
     monkeypatch.setattr("smartx_rfid.dispatcher.main.logger.info", fail_if_logged)
 
     dispatcher._sync_shutdown("atexit")
+
+
+@pytest.mark.asyncio
+async def test_sqlite_sql_dispatch_still_uses_async_engine(tmp_path):
+    import sqlite3
+
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
+    db_path = tmp_path / "events.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE events (epc TEXT)")
+    conn.commit()
+    conn.close()
+
+    sql = SqlDispatcher()
+    connection_string = f"sqlite+aiosqlite:///{db_path}"
+    await sql._execute_many(connection_string, "INSERT INTO events (epc) VALUES (:epc)", [{"epc": "E1"}, {"epc": "E2"}])
+
+    assert isinstance(sql._engines[connection_string], AsyncEngine)
+    await sql.dispose_all()
+
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (2,)
+    conn.close()
+
+
+@pytest.mark.asyncio
+async def test_firebird_sql_dispatch_uses_sync_engine_in_worker_thread(monkeypatch):
+    loop_thread = threading.get_ident()
+    executed = {}
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+        def execute(self, statement, params_list):
+            executed["statement"] = str(statement)
+            executed["params_list"] = params_list
+            executed["thread_id"] = threading.get_ident()
+
+        def commit(self):
+            executed["committed"] = True
+
+    class FakeEngine:
+        def connect(self):
+            return FakeConnection()
+
+        def dispose(self):
+            return None
+
+    engine = FakeEngine()
+    created = {}
+
+    def fake_create_engine(connection_string, **kwargs):
+        created["connection_string"] = connection_string
+        created["kwargs"] = kwargs
+        return engine
+
+    monkeypatch.setattr("smartx_rfid.dispatcher.sql_dispatcher.create_engine", fake_create_engine)
+    sql = SqlDispatcher()
+    connection_string = "firebird+firebird://SYSDBA:password@localhost:3050///db.fdb"
+
+    assert sql._create_engine(connection_string) is engine
+    await sql._execute_many(connection_string, "INSERT INTO events (epc) VALUES (:epc)", [{"epc": "E1"}])
+    await sql.dispose_all()
+
+    assert created["connection_string"] == connection_string
+    assert created["kwargs"]["pool_pre_ping"] is True
+    assert executed["thread_id"] != loop_thread
+    assert executed["statement"] == "INSERT INTO events (epc) VALUES (:epc)"
+    assert executed["params_list"] == [{"epc": "E1"}]
+    assert executed["committed"] is True
 
 
 class _DummyClient:
