@@ -47,8 +47,18 @@ async def test_sqlite_sql_dispatch_still_uses_async_engine(tmp_path):
     conn.close()
 
 
+@pytest.mark.parametrize("driver", ["firebird", "fdb"])
+def test_firebird_dialects_are_available(driver):
+    from sqlalchemy.engine import make_url
+
+    dialect = make_url(f"firebird+{driver}://SYSDBA:password@localhost:3050///db.fdb").get_dialect()
+
+    assert dialect.__name__ == f"FBDialect_{driver}"
+
+
 @pytest.mark.asyncio
-async def test_firebird_sql_dispatch_uses_sync_engine_in_worker_thread(monkeypatch):
+@pytest.mark.parametrize("driver", ["firebird", "fdb"])
+async def test_firebird_sql_dispatch_uses_sync_engine_in_worker_thread(monkeypatch, driver):
     loop_thread = threading.get_ident()
     executed = {}
 
@@ -84,7 +94,7 @@ async def test_firebird_sql_dispatch_uses_sync_engine_in_worker_thread(monkeypat
 
     monkeypatch.setattr("smartx_rfid.dispatcher.sql_dispatcher.create_engine", fake_create_engine)
     sql = SqlDispatcher()
-    connection_string = "firebird+firebird://SYSDBA:password@localhost:3050///db.fdb"
+    connection_string = f"firebird+{driver}://SYSDBA:password@localhost:3050///db.fdb"
 
     assert sql._create_engine(connection_string) is engine
     await sql._execute_many(connection_string, "INSERT INTO events (epc) VALUES (:epc)", [{"epc": "E1"}])
