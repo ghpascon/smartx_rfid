@@ -510,6 +510,10 @@ class DeviceManager:
 
     async def _reload_single_device(self, name: str, normalised: dict) -> None:
         """Shut down the named device (if loaded) and re-add it from normalised config."""
+        # Must be checked before the shutdown: it cancels this device's own connect task, so with a
+        # single device no active task would be left and the reloaded device would never reconnect.
+        connecting = any(not t.done() for t in self._connect_tasks)
+
         device = self.get_device(name)
         if device is not None:
             await self._shutdown_device(device)
@@ -520,9 +524,8 @@ class DeviceManager:
             self._add_device(name, normalised["reader"], normalised)
             self._assign_event_function()
 
-            # If connection tasks are active, start one for the new device too
-            active_tasks = [t for t in self._connect_tasks if not t.done()]
-            if active_tasks:
+            # If connection tasks were active, start one for the new device too
+            if connecting:
                 new_device = self.get_device(name)
                 if new_device is not None:
                     start_connect_for_new = True

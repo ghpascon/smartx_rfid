@@ -91,7 +91,7 @@ class X714(
         active_ant: list[int] | None = [1],
         read_power: int = 22,
         read_rssi: int = -120,
-        # Optional reader parameters. The defaults are always sent on connect; pass None to keep the reader's value.
+        # Reader parameters. They are always sent on connect; None or an invalid value uses the default.
         rf_mode: int | None = 5,
         read_tid: bool | None = True,
         q_value: int | None = 4,
@@ -140,8 +140,8 @@ class X714(
             read_power: TX power in dBm
             read_rssi: RSSI threshold in dBm
 
-        Optional reader parameters (always sent on connect with the defaults below; ``None``
-        keeps the value stored in the reader; invalid values are ignored with a warning):
+        Reader parameters (always sent on connect; ``None`` or an invalid value uses the default
+        shown, an invalid value also logs a warning):
             rf_mode: RF mode (valid values are listed by ``get_rf_modes``)
             read_tid: Read EPC+TID (True) or only EPC (False)
             q_value: Initial Q value (0-15)
@@ -249,11 +249,17 @@ class X714(
         if not isinstance(protected_inventory_active, bool):
             protected_inventory_active = False
         if not isinstance(protected_inventory_password, str):
-            protected_inventory_password = ""
+            protected_inventory_password = "12345678"
         self.protected_inventory_active = protected_inventory_active
         self.protected_inventory_password = protected_inventory_password
 
         # ANTENNA CONFIG
+        if isinstance(read_power, bool) or not isinstance(read_power, int) or read_power < 0:
+            read_power = 22
+        if isinstance(read_rssi, bool) or not isinstance(read_rssi, int):
+            read_rssi = -120
+        if not isinstance(active_ant, (list, tuple)) or not active_ant:
+            active_ant = [1]
         if isinstance(ant_dict, dict) and not ant_dict == {}:
             self.ant_dict = ant_dict
         else:

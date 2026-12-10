@@ -174,8 +174,8 @@ def test_constructor_optional_settings_are_applied_on_config(reader):
     device.write = lambda cmd, verbose=True: device.sent.append(cmd)
     device.config_reader = X714.config_reader.__get__(device)
     commands = device.reader_settings_commands()
-    # invalid q_value is ignored (not sent); the others are kept
-    assert "#q_value:99" not in commands and not any(c.startswith("#q_value") for c in commands)
+    # invalid q_value is replaced by the default; the others are kept
+    assert "#q_value:99" not in commands and "#q_value:4" in commands
     assert commands[:2] == ["#rf_mode:5", "#read_tid:off"]
     assert "#write_power:auto" in commands
     assert X714(name="T").reader_settings_commands() == [
@@ -201,7 +201,17 @@ def test_constructor_optional_settings_are_applied_on_config(reader):
             "gpi_stop_delay buzzer_pwm buzzer_freq indicator_time simple_send_format write_prefix"
         ).split()
     )
-    assert X714(name="T", **none).reader_settings_commands() == []
+    # None always falls back to the default value (every setting is always sent)
+    assert X714(name="T", **none).reader_settings_commands() == X714(name="T").reader_settings_commands()
+
+
+def test_invalid_settings_fall_back_to_defaults():
+    device = X714(name="T", q_value=99, read_tid="maybe", read_power=None, active_ant=None, read_rssi=None)
+    commands = device.reader_settings_commands()
+    assert "#q_value:4" in commands and "#read_tid:on" in commands
+    assert len(commands) == 15
+    assert device.ant_dict["1"]["active"] is True
+    assert device.ant_dict["1"]["power"] == 22 and device.ant_dict["1"]["rssi"] == -120
 
 
 # ---------------------------------------------------------------- responses

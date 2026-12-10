@@ -248,7 +248,7 @@ class TestX714:
         assert x714_device.ant_dict == ant_default_config
         assert isinstance(x714_device.ip, str)
         assert x714_device.protected_inventory_active is False
-        assert x714_device.protected_inventory_password == ""
+        assert x714_device.protected_inventory_password == "12345678"
 
 
 if __name__ == "__main__":

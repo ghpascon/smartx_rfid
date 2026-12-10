@@ -62,6 +62,25 @@ READER_SETTINGS: dict[str, tuple[Callable[[Any], str], str]] = {
     "write_prefix": (lambda v: _validate_optional_hex(v, "write_prefix"), "#write_prefix:{}"),
 }
 
+# Value sent on connect when the parameter is None or invalid (every setting is always sent).
+DEFAULT_READER_SETTINGS: dict[str, Any] = {
+    "rf_mode": 5,
+    "read_tid": True,
+    "q_value": 4,
+    "inv_target": "a",
+    "scan_time": 0,
+    "write_retry": 3,
+    "write_power": "auto",
+    "ant_check": False,
+    "read_interval": 50,
+    "gpi_stop_delay": 0,
+    "buzzer_pwm": False,
+    "buzzer_freq": 2700,
+    "indicator_time": 100,
+    "simple_send_format": (0, 24),
+    "write_prefix": "",
+}
+
 SET_CMD_SUBCOMMANDS = (
     "set_ant",
     "session",
@@ -92,15 +111,21 @@ class ReaderConfigCommands:
     # Optional settings applied on connect
     # ------------------------------------------------------------------
     def init_reader_settings(self, settings: dict[str, Any]) -> None:
-        """Validate optional constructor settings. ``None`` means "keep the reader's value"."""
+        """Validate the constructor settings. ``None`` or invalid values fall back to the default,
+        so every setting is always sent on connect."""
         self.reader_settings: dict[str, str] = {}
-        for name, value in settings.items():
-            if value is None:
-                continue
-            try:
-                self.reader_settings[name] = READER_SETTINGS[name][0](value)
-            except ValueError as exc:
-                logging.warning(f"[{getattr(self, 'name', 'X714')}] Ignoring invalid setting '{name}': {exc}")
+        for name in READER_SETTINGS:
+            value = settings.get(name)
+            if value is not None:
+                try:
+                    self.reader_settings[name] = READER_SETTINGS[name][0](value)
+                    continue
+                except ValueError as exc:
+                    logging.warning(
+                        f"[{getattr(self, 'name', 'X714')}] Invalid setting '{name}': {exc}. "
+                        f"Using default {DEFAULT_READER_SETTINGS[name]!r}"
+                    )
+            self.reader_settings[name] = READER_SETTINGS[name][0](DEFAULT_READER_SETTINGS[name])
 
     def reader_settings_commands(self) -> list[str]:
         """Commands needed to apply the optional settings configured on this device."""

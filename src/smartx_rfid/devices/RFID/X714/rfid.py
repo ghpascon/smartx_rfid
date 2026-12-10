@@ -3,6 +3,13 @@ import asyncio
 
 from .protocol import validate_epc, validate_password, on_off
 
+# The reader firmware drops/corrupts bytes when commands arrive back to back
+# (e.g. ``#read_tid:on`` answered with ``#ERROR:Invalid read_tid (on/off)``), so the
+# configuration is paced. Commands that make the reader re-run its module setup need more time.
+CONFIG_COMMAND_DELAY = 0.1
+CONFIG_SETUP_DELAY = 0.6
+_SETUP_TRIGGERING_COMMANDS = ("#rf_mode", "#session", "#inv_target", "#set_ant:4", "#setup_reader")
+
 
 class RfidCommands:
     """RFID reader control commands for X714."""
@@ -124,8 +131,25 @@ class RfidCommands:
         # setup
         cmds.append("#setup_reader")
 
+        previous = getattr(self, "_config_task", None)
+        if previous is not None and not previous.done():
+            previous.cancel()
+        if hasattr(self, "create_task"):
+            self._config_task = self.create_task(self._send_config_commands(cmds))
+        else:
+            self._config_task = asyncio.create_task(self._send_config_commands(cmds))
+
+    async def _send_config_commands(self, cmds: list[str]):
+        """Send the configuration commands one at a time, giving the reader time to process each."""
         for cmd in cmds:
+            if not getattr(self, "_running", True):
+                return
+            if self.connection_type == "SERIAL" and self.transport is None:
+                logging.warning(f"{self.name} - Link lost while configuring the reader; it will be configured again.")
+                return
             self.write(cmd)
+            slow = cmd.lower().startswith(_SETUP_TRIGGERING_COMMANDS)
+            await asyncio.sleep(CONFIG_SETUP_DELAY if slow else CONFIG_COMMAND_DELAY)
 
     def protected_inventory(self, active: bool, password: str = None):
         """Enable/disable the global protected inventory."""
