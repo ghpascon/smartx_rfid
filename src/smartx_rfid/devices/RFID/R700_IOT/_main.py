@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import copy
 
 import httpx
 
@@ -8,16 +7,30 @@ from smartx_rfid.schemas.tag import WriteTagValidator
 from smartx_rfid.utils import regex_hex
 
 from .on_event import OnEvent
+from .reader_api import ReaderApi
 from .reader_helpers import ReaderHelpers
+from .reader_settings import ReaderSettings, build_reading_config
+from .tag_commands import TagCommands
 from .write_commands import WriteCommands
-from .reader_config_example import R700_IOT_config_example, ant_config_example
+from .reader_config_example import R700_IOT_config_example
 
 
 from smartx_rfid.devices._base import DeviceBase
 
 
-class R700_IOT(DeviceBase, OnEvent, ReaderHelpers, WriteCommands):
-    """Impinj R700 RFID reader using HTTP REST API."""
+class R700_IOT(DeviceBase, OnEvent, ReaderHelpers, WriteCommands, ReaderSettings, ReaderApi, TagCommands):
+    """Impinj R700 RFID reader using HTTP REST API (Impinj Reader API v1).
+
+    The class is split in mixins:
+
+    - ``ReaderSettings``: change the inventory settings at runtime (power, session, RF mode, filters...)
+    - ``ReaderApi``: wrappers for the system/network/GPIO/preset/integration endpoints
+    - ``TagCommands``: read/write/erase/lock tag memory
+
+    Events (``on_event(device, event_type, data)``): ``connection``, ``reading``, ``tag``, ``tag_operation``,
+    ``tag_memory``, ``serial_number``, ``gpo``, ``gpi``, ``antenna_connected``, ``antenna_error``,
+    ``antenna_activation``, ``overflow``, ``reader_info`` and ``temperature``.
+    """
 
     def __init__(
         self,
@@ -29,84 +42,122 @@ class R700_IOT(DeviceBase, OnEvent, ReaderHelpers, WriteCommands):
         username: str = "root",
         password: str = "impinj",
         start_reading: bool = False,
+        verify_ssl: bool = False,
         # Firmware Version
         firmware_version: str | None = None,
         session: int = 1,
-        active_ant: list[int] = [1],
-        read_power: int = 3000,
+        active_ant: list[int] | None = None,
+        read_power: int | float = 3000,
         read_rssi: int = -80,
         search_mode: str = "single-target",
         rf_mode: int = 4,
         gpi_start: bool = False,
+        gpi_pin: int = 1,
         protected_inventory_active: bool = False,
         protected_inventory_password: str | None = "12345678",
+        estimated_tag_population: int = 16,
+        fast_id: bool = True,
+        filters: list[dict] | None = None,
+        filter_link: str = "union",
+        filter_verification: str = "passive",
+        tag_memory_reads: list[dict] | None = None,
+        tag_access_password: str | None = None,
+        antenna_names: dict[int, str] | None = None,
+        power_sweeping: dict | None = None,
+        tag_population_estimation: bool | None = None,
+        reporting_interval: int | None = None,
+        tag_cache_size: int | None = None,
+        tag_identifier: str | None = None,
+        antenna_identifier: str | None = None,
+        event_fields: dict[str, bool] | None = None,
+        antenna_activation_event: bool | None = None,
         **kwargs,
     ):
         """
         Create R700 RFID reader.
 
+        The inventory parameters below are ignored when ``reading_config`` (a full
+        ``InventoryRequest``) is provided. Invalid values fall back to the default with a warning.
+
         Args:
-            reading_config: Configuration for tag reading
+            reading_config: Complete inventory configuration (overrides the parameters below)
             name: Device name
-            ip: IP address of reader
+            ip: IP address or hostname of reader
             username: Login username
             password: Login password
             start_reading: Start reading tags automatically
-            firmware_version: Expected firmware version
+            verify_ssl: Validate the reader certificate (it is self-signed by default)
+            firmware_version: Expected firmware version prefix
+            session: Gen2 session (0-3)
+            active_ant: Active antenna ports (1-4), default ``[1]``
+            read_power: Transmit power in dBm (10-33) or cdBm (1000-3300)
+            read_rssi: Minimum RSSI in dBm (-80 to -30)
+            search_mode: ``single-target``, ``dual-target``, ``single-target-with-tagfocus``,
+                ``single-target-b-to-a`` or ``dual-target-with-b-to-a-select``
+            rf_mode: RF mode (see ``RF_MODES`` in reader_settings)
+            gpi_start: Start/stop the inventory with the GPI ``gpi_pin`` (1 or 2)
+            protected_inventory_active: Enable protected mode inventory
+            protected_inventory_password: Protected mode password (8 hex)
+            estimated_tag_population: Estimated number of tags (1-32768)
+            fast_id: Enable Impinj FastID (TID with the EPC)
+            filters: Up to 2 tag filters (``memory``, ``mask``, ``bit_offset``, ``action``)
+            filter_link: ``union`` or ``intersection``
+            filter_verification: ``disabled``, ``active`` or ``passive``
+            tag_memory_reads: Up to 4 extra memory reads per tag (``memory``, ``word_offset``, ``word_count``)
+            tag_access_password: Access password used by the inventory access commands
+            antenna_names: ``{port: name}``
+            power_sweeping: ``{"minimum_power": dBm, "step_size": cdB}``
+            tag_population_estimation: Enable the dynamic tag population algorithm
+            reporting_interval: Seconds between reports of the same tag (0 reports every read)
+            tag_cache_size: Tag cache size (1024-8192)
+            tag_identifier: ``epc`` or ``tid`` - how a tag is identified for duplicate suppression
+            antenna_identifier: ``antennaPort`` or ``antennaName``
+            event_fields: ``{field: bool}`` fields reported in each tag event
+            antenna_activation_event: Publish the ``antenna_activation`` event
         """
         # READER CONFIG
         self.config_example = R700_IOT_config_example
         self.is_protected_inventory_active = protected_inventory_active
         if reading_config is None:
-            # Validation
-            if session not in [0, 1, 2, 3]:
-                session = 1
-            if not isinstance(read_power, int):
-                read_power = 3000
-            if read_power < 1000:
-                read_power = read_power * 100
-            if read_power < 1000 or read_power > 3300:
-                read_power = 3000
-            if not isinstance(read_rssi, int):
-                read_rssi = -80
-            if not isinstance(search_mode, str):
-                search_mode = "single-target"
-            if search_mode not in ["single-target", "dual-target"]:
-                search_mode = "single-target"
-            if not isinstance(rf_mode, int):
-                rf_mode = 4
             if not isinstance(protected_inventory_active, bool):
                 protected_inventory_active = False
             if not regex_hex(str(protected_inventory_password), 8):
                 protected_inventory_active = False
                 protected_inventory_password = "12345678"
-            # Configuration
-            # Make a deep copy to avoid sharing nested structures between instances
-            reading_config = copy.deepcopy(R700_IOT_config_example)
-            if gpi_start is False:
-                reading_config.pop("startTriggers")
-                reading_config.pop("stopTriggers")
-            reading_config["antennaConfigs"] = []
-            # Antennas
-            if not isinstance(active_ant, list):
-                active_ant = [1]
-            for ant in active_ant:
-                # Copy antenna example to avoid mutating the module-level example
-                ant_cfg = copy.deepcopy(ant_config_example)
-                ant_cfg["antennaPort"] = ant
-                ant_cfg["inventorySession"] = session
-                ant_cfg["receiveSensitivityDbm"] = read_rssi
-                ant_cfg["transmitPowerCdbm"] = read_power
-                ant_cfg["protectedModePinHex"] = protected_inventory_password
-                ant_cfg["inventorySearchMode"] = search_mode
-                ant_cfg["rfMode"] = rf_mode
-                if not protected_inventory_active:
-                    ant_cfg.pop("protectedModePinHex")
-                reading_config["antennaConfigs"].append(ant_cfg)
+            self.is_protected_inventory_active = protected_inventory_active
+            reading_config = build_reading_config(
+                active_ant=active_ant,
+                session=session,
+                read_power=read_power,
+                read_rssi=read_rssi,
+                search_mode=search_mode,
+                rf_mode=rf_mode,
+                gpi_start=gpi_start,
+                gpi_pin=gpi_pin,
+                protected_inventory_active=protected_inventory_active,
+                protected_inventory_password=protected_inventory_password,
+                estimated_tag_population=estimated_tag_population,
+                fast_id=fast_id,
+                filters=filters,
+                filter_link=filter_link,
+                filter_verification=filter_verification,
+                tag_memory_reads=tag_memory_reads,
+                tag_access_password=tag_access_password,
+                antenna_names=antenna_names,
+                power_sweeping=power_sweeping,
+                tag_population_estimation=tag_population_estimation,
+                reporting_interval=reporting_interval,
+                tag_cache_size=tag_cache_size,
+                tag_identifier=tag_identifier,
+                antenna_identifier=antenna_identifier,
+                event_fields=event_fields,
+                antenna_activation_event=antenna_activation_event,
+            )
 
         self.reading_config = reading_config
 
         self.protected_inventory_password = protected_inventory_password
+        self.verify_ssl = verify_ssl is True
         # Name
         if not isinstance(name, str):
             name = "R700"
@@ -177,7 +228,7 @@ class R700_IOT(DeviceBase, OnEvent, ReaderHelpers, WriteCommands):
                     if self._session is not None:
                         await self._stop_inventory(self._session)
                     else:
-                        async with httpx.AsyncClient(auth=self.auth, verify=False, timeout=10.0) as session:
+                        async with self._new_client(10.0) as session:
                             await self._stop_inventory(session)
             except Exception as e:
                 logging.warning(f"{self.name} ⚠️ Error stopping inventory during disconnect: {e}")
@@ -208,7 +259,7 @@ class R700_IOT(DeviceBase, OnEvent, ReaderHelpers, WriteCommands):
         while not self._stop_connection:
             try:
                 # Criar sessão HTTP persistente
-                self._session = httpx.AsyncClient(auth=self.auth, verify=False, timeout=10.0)
+                self._session = self._new_client(10.0)
 
                 self.is_connected = False
                 self.is_reading = False
@@ -315,7 +366,7 @@ class R700_IOT(DeviceBase, OnEvent, ReaderHelpers, WriteCommands):
                     retries=retry,
                 )
             else:
-                async with httpx.AsyncClient(auth=self.auth, verify=False, timeout=10.0) as session:
+                async with self._new_client(10.0) as session:
                     success = await self.post_to_reader(
                         session,
                         self.endpoint_gpo,

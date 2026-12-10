@@ -1,6 +1,8 @@
 import logging
 import asyncio
 
+from .protocol import validate_epc, validate_password, on_off
+
 
 class RfidCommands:
     """RFID reader control commands for X714."""
@@ -23,6 +25,44 @@ class RfidCommands:
         """Clear all stored tags from memory."""
         self.write("#CLEAR")
 
+    def get_tags(self, all_fields: bool = False):
+        """Request the tags in the reader buffer (the buffer is cleared afterwards).
+
+        Args:
+            all_fields: Include TID, antenna and RSSI (``#get_tags_all``) instead of only EPCs
+
+        The answer is published as the ``tags_list`` event.
+        """
+        self.write("#get_tags_all" if all_fields else "#get_tags")
+
+    def ping(self):
+        """Connectivity test. Answer: ``#PONG``."""
+        self.write("#ping", False)
+
+    def get_state(self):
+        """Request the reading state. Answer: ``#READING`` or ``#IDLE``."""
+        self.write("#get_state")
+
+    def get_info(self):
+        """Request general info (name, MACs, IP, version, power). Published as ``reader_info``."""
+        self.write("#get_info")
+
+    def get_serial(self):
+        """Request the logical serial/name. Answer: ``#SERIAL:...``."""
+        self.write("#get_serial")
+
+    def restart(self):
+        """Restart the reader (no answer; the link will drop)."""
+        self.write("#restart")
+
+    def reboot(self):
+        """Alias of ``restart`` (same name as on the other RFID devices)."""
+        self.restart()
+
+    def setup_reader(self):
+        """Restart the reader module setup sequence. Answer: ``#SETUP_STARTED`` ... ``#SETUP_DONE``."""
+        self.write("#setup_reader")
+
     def config_reader(self):
         """Configure reader settings like antennas, session, etc."""
         logging.info(f"{self.name} - Configuring reader settings...")
@@ -30,7 +70,10 @@ class RfidCommands:
 
         cmds = []
         # PROTECTED INVENTORY
-        self.protected_inventory(self.protected_inventory_active)
+        try:
+            self.protected_inventory(self.protected_inventory_active)
+        except ValueError as e:
+            logging.warning(f"{self.name} - Protected inventory not applied: {e}")
 
         # ANTENNAS
         for antenna, ant in self.ant_dict.items():
@@ -71,6 +114,9 @@ class RfidCommands:
         # PREFIX
         cmds.append(f"#prefix:{self.prefix}")
 
+        # OPTIONAL SETTINGS (rf_mode, read_tid, q_value, ...) - only those configured
+        cmds.extend(self.reader_settings_commands())
+
         # TURN OFF BUZZERS
         for gpo in range(self.gpo_qtd):
             cmds.append(f"#gpo:{gpo},off")
@@ -82,15 +128,22 @@ class RfidCommands:
             self.write(cmd)
 
     def protected_inventory(self, active: bool, password: str = None):
+        """Enable/disable the global protected inventory."""
         if active:
             pwd = password if password is not None else self.protected_inventory_password
-            self.write(f"#protected_inventory:on;{pwd}")
+            self.write(f"#protected_inventory:on;{validate_password(pwd)}", False)
         else:
             self.write("#protected_inventory:off")
 
+    def get_protected_inventory(self):
+        """Request the protected inventory state. Answers: ``#PROTECTED_INVENTORY`` and ``#PROTECTED_INVENTORY_PASSWORD``."""
+        self.write("#get_protected_inventory")
+
     def protected_mode(self, epc: str, password: str = None, active: bool = True):
+        """Enable/disable the protected mode of a tag."""
         pwd = password if password is not None else self.protected_inventory_password
-        self.write(f"#protected_mode:{epc};{pwd};{'on' if active else 'off'}")
+        epc = validate_epc(epc)
+        self.write(f"#protected_mode:{epc};{validate_password(pwd)};{on_off(active, 'active')}", False)
 
     async def get_reader_info(self):
         """Request reader information like firmware version, serial number, etc."""

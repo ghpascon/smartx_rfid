@@ -14,6 +14,28 @@
   "GPI_START": false,
   "PROTECTED_INVENTORY_ACTIVE": false,
   "PROTECTED_INVENTORY_PASSWORD": "12345678",
+  "_comment": "Reader parameters below are sent to the reader on every connection. Use null to keep the value stored in the reader.",
+  "RF_MODE": 5,
+  "READ_TID": true,
+  "Q_VALUE": 4,
+  "INV_TARGET": "a",
+  "SCAN_TIME": 0,
+  "WRITE_RETRY": 3,
+  "WRITE_POWER": "auto",
+  "ANT_CHECK": false,
+  "READ_INTERVAL": 50,
+  "GPI_STOP_DELAY": 0,
+  "BUZZER_PWM": false,
+  "BUZZER_FREQ": 2700,
+  "INDICATOR_TIME": 100,
+  "SIMPLE_SEND_FORMAT": [
+    0,
+    24
+  ],
+  "WRITE_PREFIX": "",
+  "_SIMPLE_SEND_FORMAT": "rchlo",
+  "_WRITE_POWER": 20,
+  "_INV_TARGET": "b",
   "ANT_DICT": {
     "1": {
       "active": true,

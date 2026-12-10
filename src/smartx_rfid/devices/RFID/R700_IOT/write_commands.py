@@ -1,7 +1,5 @@
 import logging
 
-import httpx
-
 
 class WriteCommands:
     """RFID tag write commands for R700 reader."""
@@ -80,7 +78,7 @@ class WriteCommands:
                         retry_delay=retry_delay,
                     )
                 else:
-                    async with httpx.AsyncClient(auth=self.auth, verify=False, timeout=10.0) as session:
+                    async with self._new_client(10.0) as session:
                         success = await self.post_to_reader(
                             session,
                             self.endpoint_write,

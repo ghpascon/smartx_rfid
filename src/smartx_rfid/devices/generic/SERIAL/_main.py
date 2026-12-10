@@ -35,6 +35,7 @@ class SERIAL(DeviceBase, asyncio.Protocol):
         reconnection_time: int = 3,
         ping_active: bool = False,
         ping_interval: int = 5,
+        event_type: str = "receive",
         **kwargs,
     ):
         """
@@ -49,10 +50,16 @@ class SERIAL(DeviceBase, asyncio.Protocol):
                 reconnection_time: Delay between reconnection attempts
                 ping_active: Enable or disable ping mechanism
                 ping_interval: Interval between ping messages (seconds)
+                event_type: Event type emitted for every received message (default 'receive')
         """
         DeviceBase.__init__(self)
         self.name = name
         self.device_type = "generic"
+
+        if not isinstance(event_type, str) or not event_type.strip():
+            logging.warning(f"{name} - Invalid event_type {event_type!r}. Using 'receive'.")
+            event_type = "receive"
+        self.event_type = event_type.strip()
 
         self.port = port
         self.baudrate = baudrate
@@ -123,7 +130,7 @@ class SERIAL(DeviceBase, asyncio.Protocol):
             self.rx_buffer = self.rx_buffer[pos + 1 :]
 
             if message and message.lower() != "#pong":
-                self.emit_event("receive", message)
+                self.emit_event(self.event_type, message)
 
     def connection_lost(self, exc):
         """

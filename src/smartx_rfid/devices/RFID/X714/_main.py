@@ -4,9 +4,12 @@ import re
 import copy
 
 from .ble_protocol import BLEProtocol
+from .network_commands import NetworkCommands
 from .on_receive import OnReceive
+from .reader_config import ReaderConfigCommands
 from .rfid import RfidCommands
 from .serial_protocol import SerialProtocol
+from .tag_commands import TagCommands
 from .tcp_protocol import TCPProtocol
 from .write_commands import WriteCommands
 
@@ -20,8 +23,39 @@ ant_default_config = {
 }
 
 
-class X714(DeviceBase, SerialProtocol, OnReceive, RfidCommands, BLEProtocol, WriteCommands, TCPProtocol):
-    """RFID reader that supports SERIAL, TCP and BLE connections."""
+class X714(
+    DeviceBase,
+    SerialProtocol,
+    OnReceive,
+    RfidCommands,
+    ReaderConfigCommands,
+    TagCommands,
+    NetworkCommands,
+    BLEProtocol,
+    WriteCommands,
+    TCPProtocol,
+):
+    """RFID reader that supports SERIAL, TCP and BLE connections.
+
+    The text protocol (see ``commands.md``) is the same on every link. The class is
+    organised in mixins:
+
+    - ``RfidCommands``: inventory control, buffer/state queries, reader setup, protected inventory
+    - ``ReaderConfigCommands``: power, session, antennas, RF/inventory parameters, indicators, batch ``set_cmd``
+    - ``TagCommands``: ``read_data``, ``write_block``, ``erase``, ``lock``, ``kill``, ``write_lock``, ``change_password``
+    - ``WriteCommands``: ``write_epc`` and GPO outputs
+    - ``NetworkCommands``: hotspot, Ethernet, Wi-Fi and webhook
+    - ``OnReceive``: converts reader messages into events
+
+    Command methods validate their arguments (``ValueError``) and only send the
+    command; answers are delivered through ``on_event`` with these event types:
+
+    ``tag``, ``tags_list``, ``tags_cleared``, ``reading``, ``connection``, ``setup_done``,
+    ``serial_number``, ``reader_info``, ``setting``, ``tag_operation``, ``tag_info``,
+    ``reader_error``, ``gpi``, ``antenna_error``, ``temperature``, ``return_loss``, ``config``,
+    ``rf_modes_info``, ``reader_module_info``, ``inventory_config``, ``gpo`` and ``receive``
+    (any other raw message).
+    """
 
     def __init__(
         self,
@@ -57,6 +91,22 @@ class X714(DeviceBase, SerialProtocol, OnReceive, RfidCommands, BLEProtocol, Wri
         active_ant: list[int] | None = [1],
         read_power: int = 22,
         read_rssi: int = -120,
+        # Optional reader parameters. The defaults are always sent on connect; pass None to keep the reader's value.
+        rf_mode: int | None = 5,
+        read_tid: bool | None = True,
+        q_value: int | None = 4,
+        inv_target: str | None = "a",
+        scan_time: int | None = 0,
+        write_retry: int | None = 3,
+        write_power: int | str | None = "auto",
+        ant_check: bool | None = False,
+        read_interval: int | None = 50,
+        gpi_stop_delay: int | None = 0,
+        buzzer_pwm: bool | None = False,
+        buzzer_freq: int | None = 2700,
+        indicator_time: int | None = 100,
+        simple_send_format: str | tuple[int, int] | None = (0, 24),
+        write_prefix: str | None = "",
         **kwargs,
     ):
         """
@@ -89,6 +139,24 @@ class X714(DeviceBase, SerialProtocol, OnReceive, RfidCommands, BLEProtocol, Wri
             active_ant: Which antennas to use
             read_power: TX power in dBm
             read_rssi: RSSI threshold in dBm
+
+        Optional reader parameters (always sent on connect with the defaults below; ``None``
+        keeps the value stored in the reader; invalid values are ignored with a warning):
+            rf_mode: RF mode (valid values are listed by ``get_rf_modes``)
+            read_tid: Read EPC+TID (True) or only EPC (False)
+            q_value: Initial Q value (0-15)
+            inv_target: Inventory target ("a" or "b")
+            scan_time: Scan time per antenna in 100 ms units (0-255)
+            write_retry: Write attempts of the reader module (0-7)
+            write_power: Dedicated write power in dBm or "auto"
+            ant_check: Verify that the antenna is connected
+            read_interval: Minimum interval (ms, >= 50) between sends of the same tag
+            gpi_stop_delay: Delay (ms) before stopping when the GPI trigger is released
+            buzzer_pwm: Passive buzzer (PWM tone) instead of active (DC level)
+            buzzer_freq: Buzzer tone frequency in Hz (100-10000)
+            indicator_time: Buzzer/LED duration (ms) when a tag is read
+            simple_send_format: EPC cut for simple send: (start, end), "rchlo" or "renner"
+            write_prefix: Target prefix (hex) for the TID based rewrite flow
         """
         DeviceBase.__init__(self)
 
@@ -202,7 +270,29 @@ class X714(DeviceBase, SerialProtocol, OnReceive, RfidCommands, BLEProtocol, Wri
 
         logging.info(f"[{self.name}] ANTENNA CONFIG: {self.ant_dict}")
 
+        # OPTIONAL READER SETTINGS
+        self.init_reader_settings(
+            {
+                "rf_mode": rf_mode,
+                "read_tid": read_tid,
+                "q_value": q_value,
+                "inv_target": inv_target,
+                "scan_time": scan_time,
+                "write_retry": write_retry,
+                "write_power": write_power,
+                "ant_check": ant_check,
+                "read_interval": read_interval,
+                "gpi_stop_delay": gpi_stop_delay,
+                "buzzer_pwm": buzzer_pwm,
+                "buzzer_freq": buzzer_freq,
+                "indicator_time": indicator_time,
+                "simple_send_format": simple_send_format,
+                "write_prefix": write_prefix,
+            }
+        )
+
         self.serial_number = None
+        self.reader_info: dict = {}
 
         self.transport = None
         self.on_con_lost = None
@@ -246,6 +336,7 @@ class X714(DeviceBase, SerialProtocol, OnReceive, RfidCommands, BLEProtocol, Wri
 
     def on_connected(self):
         """Called when connection is established. Sets up reader."""
+        self.reader_info = {}
         self.config_reader()
 
     async def close(self):

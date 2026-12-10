@@ -8,7 +8,14 @@ from smartx_rfid.devices._base import DeviceBase
 class TCP(DeviceBase, Helpers):
     """TCP connection handler for network communication."""
 
-    def __init__(self, name: str = "GENERIC_TCP", ip: str = "192.168.1.101", port: int = 23, **kwargs):
+    def __init__(
+        self,
+        name: str = "GENERIC_TCP",
+        ip: str = "192.168.1.101",
+        port: int = 23,
+        event_type: str = "receive",
+        **kwargs,
+    ):
         """
         Create TCP connection.
 
@@ -16,10 +23,16 @@ class TCP(DeviceBase, Helpers):
             name: Device name
             ip: IP address to connect
             port: TCP port number
+            event_type: Event type emitted for every received line (default 'receive')
         """
         DeviceBase.__init__(self)
         self.name = name
         self.device_type = "generic"
+
+        if not isinstance(event_type, str) or not event_type.strip():
+            logging.warning(f"{name} - Invalid event_type {event_type!r}. Using 'receive'.")
+            event_type = "receive"
+        self.event_type = event_type.strip()
 
         self.ip = ip
         self.port = port

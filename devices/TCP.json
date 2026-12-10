@@ -1,5 +1,7 @@
 {
   "READER": "TCP",
   "IP": "192.168.99.202",
-  "PORT": 23
+  "PORT": 23,
+  "EVENT_TYPE": "receive",
+  "_comment": "Keys starting with _ are ignored. EVENT_TYPE is the type of the event sent when data is received."
 }

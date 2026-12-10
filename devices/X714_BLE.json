@@ -8,6 +8,23 @@
   "GPI_START": false,
   "PROTECTED_INVENTORY_ACTIVE": false,
   "PROTECTED_INVENTORY_PASSWORD": "12345678",
-  "ACTIVE_ANT": [1,2,3,4],
-  "READ_POWER": 25
+  "ACTIVE_ANT": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "READ_POWER": 25,
+  "_comment": "Keys starting with _ are ignored. Remove the _ to change the value (defaults are shown). See X714_ALL.json for all of them.",
+  "_RF_MODE": 5,
+  "_READ_TID": true,
+  "_Q_VALUE": 4,
+  "_INV_TARGET": "a",
+  "_SCAN_TIME": 0,
+  "_READ_INTERVAL": 50,
+  "_BUZZER_PWM": false,
+  "_SIMPLE_SEND_FORMAT": [
+    0,
+    24
+  ]
 }

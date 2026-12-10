@@ -1,0 +1,15 @@
+{
+    "READER": "X714",
+    "CONNECTION_TYPE": "SERIAL",
+    "START_READING": true,
+    "READ_POWER": 22,
+    "_comment": "Minimal config. Keys starting with _ are ignored; remove the _ to enable. Reader parameters not listed use the defaults of X714_ALL.json.",
+    "_CONNECTION_TYPE": "TCP",
+    "_IP": "192.168.1.101",
+    "_ACTIVE_ANT": [
+        1,
+        2
+    ],
+    "_RF_MODE": 5,
+    "_Q_VALUE": 4
+}

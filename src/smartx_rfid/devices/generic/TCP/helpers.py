@@ -26,7 +26,7 @@ class Helpers:
                 except asyncio.TimeoutError:
                     # Timeout: process what's in the buffer as a command
                     if buffer:
-                        await self.on_received_cmd(buffer.strip())
+                        self.emit_event(self.event_type, buffer.strip())
                         buffer = ""
                     continue
 
@@ -38,7 +38,7 @@ class Helpers:
                 while "\n" in buffer:
                     line, buffer = buffer.split("\n", 1)
                     # event received
-                    self.emit_event("receive", line.strip())
+                    self.emit_event(self.event_type, line.strip())
 
         except Exception as e:
             self.is_connected = False

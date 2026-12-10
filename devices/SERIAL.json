@@ -3,5 +3,10 @@
   "PORT": "AUTO",
   "BAUDRATE": 9600,
   "VID": 259,
-  "PID": 24673
+  "PID": 24673,
+  "EVENT_TYPE": "receive",
+  "_comment": "Keys starting with _ are ignored. Remove the _ to enable the option.",
+  "_RECONNECTION_TIME": 3,
+  "_PING_ACTIVE": false,
+  "_PING_INTERVAL": 5
 }

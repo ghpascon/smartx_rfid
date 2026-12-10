@@ -8,6 +8,10 @@ import httpx
 class ReaderHelpers:
     """Helper methods for R700 reader management."""
 
+    def _new_client(self, timeout: float = 10.0) -> httpx.AsyncClient:
+        """Create an HTTP client (reader certificates are self-signed unless ``verify_ssl`` is true)."""
+        return httpx.AsyncClient(auth=self.auth, verify=self.verify_ssl, timeout=timeout)
+
     async def check_firmware_version(self, session: httpx.AsyncClient | None = None):
         """Check if reader firmware version is compatible.
 
@@ -21,7 +25,7 @@ class ReaderHelpers:
 
         try:
             if session is None:
-                async with httpx.AsyncClient(auth=self.auth, verify=False, timeout=5.0) as client:
+                async with self._new_client(5.0) as client:
                     response = await client.get(endpoint)
             else:
                 response = await session.get(endpoint)
@@ -92,7 +96,7 @@ class ReaderHelpers:
     async def get_reader_status(self, session=None):
         try:
             if session is None:
-                async with httpx.AsyncClient(auth=self.auth, verify=False, timeout=5.0) as client:
+                async with self._new_client(5.0) as client:
                     response = await client.get(self.endpoint_status)
             else:
                 response = await session.get(self.endpoint_status)
@@ -130,7 +134,7 @@ class ReaderHelpers:
         retry_on_status: tuple[int, ...] = (409, 429, 500, 502, 503, 504),
     ):
         if session is None:
-            async with httpx.AsyncClient(auth=self.auth, verify=False, timeout=timeout) as client:
+            async with self._new_client(timeout) as client:
                 return await self.post_to_reader(
                     client,
                     endpoint,
@@ -240,6 +244,12 @@ class ReaderHelpers:
                                 self.create_task(self.on_tag(tagEvent))
                             else:
                                 asyncio.create_task(self.on_tag(tagEvent))
+                        else:
+                            handler = self.on_stream_event(jsonEvent)
+                            if hasattr(self, "create_task"):
+                                self.create_task(handler)
+                            else:
+                                asyncio.create_task(handler)
 
                     except (json.JSONDecodeError, UnicodeDecodeError) as parse_error:
                         logging.warning(f"{self.name} - Failed to parse event: {parse_error}")
@@ -304,7 +314,7 @@ class ReaderHelpers:
         endpoint = self.endpoint_info
         try:
             if session is None:
-                async with httpx.AsyncClient(auth=self.auth, verify=False, timeout=5.0) as client:
+                async with self._new_client(5.0) as client:
                     response = await client.get(endpoint)
             else:
                 response = await session.get(endpoint)

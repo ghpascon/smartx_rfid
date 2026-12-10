@@ -80,7 +80,7 @@ class BLEProtocol:
                     if not address:
                         continue
                 else:
-                    address = self.connection  # Usa o MAC address fixo
+                    address = self.ble_name  # Fixed address (MAC/UUID) carried by ble_name
                     logging.info(f"{self.name} - 🔗 Using fixed BLE address: {address}")
 
                 logging.info(f"{self.name} - Attempting to connect to {address}...")

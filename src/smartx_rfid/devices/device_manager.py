@@ -752,6 +752,177 @@ class DeviceManager:
         return await asyncio.to_thread(func, *args, **kwargs)
 
     # ------------------------------------------------------------------
+    # General RFID functions (X714, R700 and SIMULATOR)
+    # ------------------------------------------------------------------
+
+    async def _rfid_call(self, device_name: str, method: str, **kwargs) -> Tuple[bool, object]:
+        """Call a general RFID function on a device.
+
+        Returns ``(True, result)`` or ``(False, error_message)``. ``None`` arguments are not sent, so the
+        device defaults apply. Sync methods are called directly (they only queue a command); async ones are awaited.
+        Answers of the devices that reply asynchronously (X714) arrive as events.
+        """
+        device = self.get_device(device_name)
+        if device is None:
+            return False, f"Device '{device_name}' not found."
+        if getattr(device, "device_type", None) != "rfid":
+            return False, f"Device '{device_name}' is not an RFID device."
+        if not getattr(device, "is_connected", False):
+            return False, f"Device '{device_name}' is not connected."
+        func = getattr(device, method, None)
+        if not callable(func):
+            return False, f"Device '{device_name}' does not support '{method}'."
+        try:
+            result = func(**{k: v for k, v in kwargs.items() if v is not None})
+            if inspect.isawaitable(result):
+                result = await result
+            return True, result
+        except Exception as e:
+            logging.error(f"❌ Error on '{method}' for '{device_name}': {e}")
+            return False, str(e)
+
+    async def get_info(self, device_name: str) -> Tuple[bool, object]:
+        """Reader information (also published as the ``reader_info`` event)."""
+        return await self._rfid_call(device_name, "get_info")
+
+    async def get_temperature(self, device_name: str) -> Tuple[bool, object]:
+        return await self._rfid_call(device_name, "get_temperature")
+
+    async def reboot(self, device_name: str) -> Tuple[bool, object]:
+        return await self._rfid_call(device_name, "reboot")
+
+    async def get_tags(self, device_name: str) -> Tuple[bool, object]:
+        """Tags stored in the reader buffer (X714 and SIMULATOR)."""
+        return await self._rfid_call(device_name, "get_tags")
+
+    async def clear_tags(self, device_name: str) -> Tuple[bool, object]:
+        return await self._rfid_call(device_name, "clear_tags")
+
+    async def set_read_power(self, device_name: str, power: int | float) -> Tuple[bool, object]:
+        """Set the read power in dBm on every antenna."""
+        return await self._rfid_call(device_name, "set_read_power", power=power)
+
+    async def set_session(self, device_name: str, session: int) -> Tuple[bool, object]:
+        return await self._rfid_call(device_name, "set_session", session=session)
+
+    async def set_rf_mode(self, device_name: str, rf_mode: int) -> Tuple[bool, object]:
+        return await self._rfid_call(device_name, "set_rf_mode", rf_mode=rf_mode)
+
+    async def set_antenna(
+        self,
+        device_name: str,
+        antenna: int,
+        active: bool = True,
+        power: int | float | None = None,
+        rssi: int | None = None,
+    ) -> Tuple[bool, object]:
+        return await self._rfid_call(device_name, "set_antenna", antenna=antenna, active=active, power=power, rssi=rssi)
+
+    async def read_data(
+        self,
+        device_name: str,
+        memory: str,
+        address: int,
+        words: int,
+        target_type: str,
+        target_value: str,
+        password: str | None = None,
+    ) -> Tuple[bool, object]:
+        """Read tag memory. The data arrives in the ``tag_operation`` event."""
+        return await self._rfid_call(
+            device_name,
+            "read_data",
+            memory=memory,
+            address=address,
+            words=words,
+            target_type=target_type,
+            target_value=target_value,
+            password=password,
+        )
+
+    async def write_block(
+        self,
+        device_name: str,
+        memory: str,
+        address: int,
+        data: str,
+        target_type: str,
+        target_value: str,
+        password: str | None = None,
+    ) -> Tuple[bool, object]:
+        return await self._rfid_call(
+            device_name,
+            "write_block",
+            memory=memory,
+            address=address,
+            data=data,
+            target_type=target_type,
+            target_value=target_value,
+            password=password,
+        )
+
+    async def erase(
+        self,
+        device_name: str,
+        memory: str,
+        address: int,
+        words: int,
+        target_type: str,
+        target_value: str,
+        password: str | None = None,
+    ) -> Tuple[bool, object]:
+        return await self._rfid_call(
+            device_name,
+            "erase",
+            memory=memory,
+            address=address,
+            words=words,
+            target_type=target_type,
+            target_value=target_value,
+            password=password,
+        )
+
+    async def lock(
+        self,
+        device_name: str,
+        area: str,
+        protection: str,
+        target_type: str,
+        target_value: str,
+        password: str | None = None,
+        confirm: bool = False,
+    ) -> Tuple[bool, object]:
+        """Lock/unlock a tag area. ``permopen``/``permlock`` are irreversible and need ``confirm=True``."""
+        return await self._rfid_call(
+            device_name,
+            "lock",
+            area=area,
+            protection=protection,
+            target_type=target_type,
+            target_value=target_value,
+            password=password,
+            confirm=confirm,
+        )
+
+    async def kill(
+        self,
+        device_name: str,
+        kill_password: str,
+        target_type: str,
+        target_value: str,
+        confirm: bool = False,
+    ) -> Tuple[bool, object]:
+        """Permanently kill a tag (needs ``confirm=True``; not supported by the R700)."""
+        return await self._rfid_call(
+            device_name,
+            "kill",
+            kill_password=kill_password,
+            target_type=target_type,
+            target_value=target_value,
+            confirm=confirm,
+        )
+
+    # ------------------------------------------------------------------
     # GPO
     # ------------------------------------------------------------------
 

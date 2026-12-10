@@ -12,5 +12,50 @@
   "READ_RSSI": -80,
   "SEARCH_MODE": "single-target",
   "RF_MODE": 4,
-  "GPI_START": false
+  "GPI_START": false,
+  "FIRMWARE_VERSION": "8.4.1",
+  "_comment": "Keys starting with _ are ignored by the reader. Remove the _ to enable the option.",
+  "_VERIFY_SSL": false,
+  "_GPI_PIN": 1,
+  "_PROTECTED_INVENTORY_ACTIVE": false,
+  "_PROTECTED_INVENTORY_PASSWORD": "12345678",
+  "_ESTIMATED_TAG_POPULATION": 16,
+  "_FAST_ID": true,
+  "_FILTERS": [
+    {
+      "memory": "epc",
+      "mask": "E280",
+      "bit_offset": 32,
+      "action": "include"
+    }
+  ],
+  "_FILTER_LINK": "union",
+  "_FILTER_VERIFICATION": "passive",
+  "_TAG_MEMORY_READS": [
+    {
+      "memory": "user",
+      "word_offset": 0,
+      "word_count": 4
+    }
+  ],
+  "_TAG_ACCESS_PASSWORD": "00000000",
+  "_ANTENNA_NAMES": {
+    "1": "dock-in",
+    "2": "dock-out"
+  },
+  "_POWER_SWEEPING": {
+    "minimum_power": 20,
+    "step_size": 100
+  },
+  "_TAG_POPULATION_ESTIMATION": true,
+  "_REPORTING_INTERVAL": 1,
+  "_TAG_CACHE_SIZE": 2048,
+  "_TAG_IDENTIFIER": "epc",
+  "_ANTENNA_IDENTIFIER": "antennaPort",
+  "_EVENT_FIELDS": {
+    "tidHex": true,
+    "frequency": false,
+    "lastSeenTime": false
+  },
+  "_ANTENNA_ACTIVATION_EVENT": false
 }
