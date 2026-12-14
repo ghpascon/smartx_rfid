@@ -12,6 +12,26 @@ def _write_dispatch(path, content):
     path.write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def test_packaged_examples_are_listed_and_readable(tmp_path):
+    from smartx_rfid.dispatcher.main import EXAMPLES_PATH
+
+    dispatcher = EventDispatcher(dispatches_path=str(tmp_path / "dispatches"))
+    names = dispatcher.get_example_names()
+
+    assert names == sorted(p.stem for p in EXAMPLES_PATH.glob("*.json"))
+    assert {"base_post", "base_sql", "tag_firebird"} <= set(names)
+    for name in names:
+        content = dispatcher.get_example_content(name)
+        assert isinstance(content, dict), name
+        assert "dispatch_type" in content, name
+
+
+@pytest.mark.parametrize("name", ["missing", "", "../base_post", "sub/base_post"])
+def test_packaged_example_content_missing_or_invalid_name(tmp_path, name):
+    dispatcher = EventDispatcher(dispatches_path=str(tmp_path / "dispatches"))
+    assert dispatcher.get_example_content(name) is None
+
+
 def test_shutdown_callback_is_noop_when_dispatcher_is_not_running(tmp_path, monkeypatch):
     dispatcher = EventDispatcher(dispatches_path=str(tmp_path / "dispatches"))
 

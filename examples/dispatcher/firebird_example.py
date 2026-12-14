@@ -2,7 +2,7 @@
 Firebird dispatch example.
 
 Creates the TAG_EVENTS table (if missing), registers the Firebird SQL dispatch defined in
-dispatchers_examples/tag_firebird.json (copied to a temporary directory with the
+dispatcher/config_examples/tag_firebird.json (copied to a temporary directory with the
 connection string overridden), sends tag events (with timestamp) and prints what was stored.
 
 Requirements
@@ -40,18 +40,18 @@ import logging
 import os
 import tempfile
 from datetime import datetime
-from pathlib import Path
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
 from smartx_rfid.dispatcher import EventDispatcher
+from smartx_rfid.dispatcher.main import EXAMPLES_PATH
 
 logging.basicConfig(level=logging.INFO)
 
 DEVICE = {"name": "XPAD", "serial_number": "SN-XPAD"}
 
-DISPATCH_TEMPLATE = Path(__file__).parent / "dispatchers_examples" / "tag_firebird.json"
+DISPATCH_TEMPLATE = EXAMPLES_PATH / "tag_firebird.json"
 
 TABLE_COLUMNS = """
     DEVICE VARCHAR(100),

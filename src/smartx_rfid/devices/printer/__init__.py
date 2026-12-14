@@ -4,6 +4,8 @@ from .PRINTRONIX._main import PrintronixPrinter
 from .SATO_SBPL._main import SatoSbplPrinter
 from .SATO_SBPL.label import SbplLabel
 from .SATO_SBPL.protocol import PrinterStatus, RfidResult
+from .ZEBRA._main import ZebraPrinter
+from .ZEBRA.protocol import ZebraStatus
 
 # SBPL job (ESC = \x1b): writes an EPC on the tag and prints it as text.
 simple_sbpl_example = (

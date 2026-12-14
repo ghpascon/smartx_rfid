@@ -7,7 +7,6 @@ logging.basicConfig(
 )
 dispatcher = EventDispatcher(
     dispatches_path="examples/dispatcher/dispatches",
-    example_path="examples/dispatcher/dispatchers_examples",
 )
 
 

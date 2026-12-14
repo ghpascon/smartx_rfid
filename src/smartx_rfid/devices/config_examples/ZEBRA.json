@@ -1,0 +1,7 @@
+{
+    "READER": "ZEBRA",
+    "ip": "192.168.1.120",
+    "port": 9100,
+    "_utf8": "true adds ^CI28 to str jobs (accents). Default: true",
+    "_poll_interval": "seconds between ~HS status polls. Default: 0.5"
+}

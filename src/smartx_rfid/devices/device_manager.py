@@ -18,6 +18,7 @@ from smartx_rfid.devices import (
     SatoWs4Printer,
     SatoSbplPrinter,
     PrintronixPrinter,
+    ZebraPrinter,
 )
 from smartx_rfid.schemas.tag import WriteTagValidator
 from smartx_rfid.schemas.devices import GpoSchema
@@ -35,19 +36,22 @@ _DEVICE_MAP = {
     "SATO_SBPL": SatoSbplPrinter,
     "ACUPAD": ACUPAD,
     "PRINTRONIX": PrintronixPrinter,
+    "ZEBRA": ZebraPrinter,
 }
+
+
+# Example device configs shipped with the package (one ``<TYPE>.json`` per device type).
+EXAMPLES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config_examples")
 
 
 class DeviceManager:
     def __init__(
         self,
         devices_path: str,
-        example_path: str = "",
         event_func: Callable | None = None,
     ):
         self.devices: list = []
         self._devices_path = devices_path
-        self._example_path = example_path
         self._event_func: Callable | None = event_func
         self._connect_tasks: list[asyncio.Task] = []
         # Map device name -> list of connect tasks for per-device cancellation
@@ -378,14 +382,16 @@ class DeviceManager:
             return None
 
     def get_device_types_example(self) -> List[str]:
-        if not self._example_path or not os.path.exists(self._example_path):
+        """Names of the example configs shipped with the package (without ``.json``)."""
+        if not os.path.isdir(EXAMPLES_PATH):
             return []
-        return sorted([f[: -len(".json")] for f in os.listdir(self._example_path) if f.endswith(".json")])
+        return sorted([f[: -len(".json")] for f in os.listdir(EXAMPLES_PATH) if f.endswith(".json")])
 
     def get_device_config_example(self, name: str) -> Optional[dict]:
-        if not self._example_path:
+        """Content of a packaged example config, or ``None`` if it does not exist."""
+        if not name or os.path.basename(name) != name:
             return None
-        filepath = os.path.join(self._example_path, f"{name}.json")
+        filepath = os.path.join(EXAMPLES_PATH, f"{name}.json")
         try:
             with open(filepath, "r", encoding="utf-8") as f:
                 return json.load(f)

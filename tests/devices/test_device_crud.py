@@ -13,6 +13,7 @@ import asyncio
 import pytest
 
 from smartx_rfid.devices import DeviceManager
+from smartx_rfid.devices.device_manager import EXAMPLES_PATH
 
 # ---------------------------------------------------------------------------
 # Payloads de teste
@@ -255,39 +256,45 @@ class TestDeleteDeviceConfig:
 
 
 # ---------------------------------------------------------------------------
-# example_path (fix: não adiciona subpasta 'devices')
+# Exemplos de config empacotados (smartx_rfid/devices/config_examples)
 # ---------------------------------------------------------------------------
 
 
-class TestExamplePath:
+class TestPackagedExamples:
     def test_get_device_types_example(self, tmp_path):
-        # Salva arquivos JSON diretamente no tmp_path (sem subpasta 'devices')
-        (tmp_path / "TCP.json").write_text(json.dumps(TCP_CONFIG))
-        (tmp_path / "SERIAL.json").write_text(json.dumps(SERIAL_CONFIG))
-
-        manager = DeviceManager(devices_path=str(tmp_path), example_path=str(tmp_path))
+        manager = DeviceManager(devices_path=str(tmp_path))
         types = manager.get_device_types_example()
 
-        assert set(types) == {"TCP", "SERIAL"}
+        expected = {f[: -len(".json")] for f in os.listdir(EXAMPLES_PATH) if f.endswith(".json")}
+        assert set(types) == expected
+        assert {"TCP", "SERIAL", "ZEBRA", "SATO_SBPL"} <= set(types)
+        assert types == sorted(types)
 
     def test_get_device_config_example(self, tmp_path):
-        (tmp_path / "TCP.json").write_text(json.dumps(TCP_CONFIG))
-
-        manager = DeviceManager(devices_path=str(tmp_path), example_path=str(tmp_path))
+        manager = DeviceManager(devices_path=str(tmp_path))
         config = manager.get_device_config_example("TCP")
 
         assert config is not None
         assert config["READER"] == "TCP"
 
+    def test_every_example_is_valid_and_has_a_known_reader(self, tmp_path):
+        from smartx_rfid.devices.device_manager import _DEVICE_MAP
+
+        manager = DeviceManager(devices_path=str(tmp_path))
+        for name in manager.get_device_types_example():
+            config = manager.get_device_config_example(name)
+            assert isinstance(config, dict), name
+            reader = {key.lower(): value for key, value in config.items()}["reader"]
+            assert reader.upper() in _DEVICE_MAP, name
+
     def test_get_device_config_example_missing(self, tmp_path):
-        manager = DeviceManager(devices_path=str(tmp_path), example_path=str(tmp_path))
-        config = manager.get_device_config_example("INEXISTENTE")
+        manager = DeviceManager(devices_path=str(tmp_path))
+        assert manager.get_device_config_example("INEXISTENTE") is None
 
-        assert config is None
-
-    def test_get_device_types_example_empty_path(self, tmp_path):
-        manager = DeviceManager(devices_path=str(tmp_path), example_path="")
-        assert manager.get_device_types_example() == []
+    @pytest.mark.parametrize("name", ["", "../TCP", "sub/TCP", "/etc/passwd"])
+    def test_get_device_config_example_rejects_paths(self, tmp_path, name):
+        manager = DeviceManager(devices_path=str(tmp_path))
+        assert manager.get_device_config_example(name) is None
 
 
 if __name__ == "__main__":

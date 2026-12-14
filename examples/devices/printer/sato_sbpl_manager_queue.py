@@ -1,6 +1,6 @@
 """Print raw SBPL jobs through the DeviceManager print queue (SATO_SBPL).
 
-The device name is the JSON file name (``devices/SATO_SBPL.json`` -> ``"SATO_SBPL"``).
+The device name is the JSON file name (``SATO_SBPL.json`` -> ``"SATO_SBPL"``).
 Jobs added with ``add_to_print_queue`` are sent one at a time, as soon as the printer is ready.
 
 A raw SBPL job must:
@@ -19,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 from smartx_rfid.devices import DeviceManager
+from smartx_rfid.devices.device_manager import EXAMPLES_PATH
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s", datefmt="%H:%M:%S")
 
@@ -51,7 +52,7 @@ def on_event(device: dict, event_type: str, event_data=None):
 async def main():
     # DeviceManager loads every JSON of a folder; copy only the SBPL one.
     folder = Path(tempfile.mkdtemp())
-    shutil.copy(Path(__file__).resolve().parents[3] / "devices" / "SATO_SBPL.json", folder)
+    shutil.copy(Path(EXAMPLES_PATH) / "SATO_SBPL.json", folder)
 
     manager = DeviceManager(devices_path=str(folder), event_func=on_event)
     asyncio.create_task(manager.connect_devices())

@@ -107,6 +107,9 @@ from smartx_rfid.utils.event import normalize_device
 
 logger = logging.getLogger(__name__)
 
+# Example dispatch configs shipped with the package.
+EXAMPLES_PATH = Path(__file__).resolve().parent / "config_examples"
+
 # ---------------------------------------------------------------------------
 # Sentinels and patterns
 # ---------------------------------------------------------------------------
@@ -191,8 +194,6 @@ class EventDispatcher:
     ----------
     dispatches_path : str
         Directory containing ``*.json`` dispatch config files.
-    example_path : str | None
-        Optional directory for example event ``*.json`` files.
     max_workers : int
         Concurrent event-processing workers (default 10).
     max_queue_size : int
@@ -220,7 +221,6 @@ class EventDispatcher:
     def __init__(
         self,
         dispatches_path: str,
-        example_path: str | None = None,
         max_workers: int = 10,
         max_queue_size: int = 10_000,
         sql: "SqlDispatcher | None" = None,
@@ -229,13 +229,10 @@ class EventDispatcher:
         mongo: "MongoDispatcher | None" = None,
     ) -> None:
         self.dispatches_path = dispatches_path
-        self.example_path = example_path
         self.max_workers = max(1, max_workers)
         self.max_queue_size = max(1, max_queue_size)
 
         Path(dispatches_path).mkdir(parents=True, exist_ok=True)
-        if example_path:
-            Path(example_path).mkdir(parents=True, exist_ok=True)
 
         self._sql = sql or SqlDispatcher()
         self._http = http or HttpDispatcher()
@@ -563,21 +560,19 @@ class EventDispatcher:
     # ------------------------------------------------------------------
 
     def get_example_names(self) -> list[str]:
-        """Return sorted list of example file names (without .json extension)."""
-        if not self.example_path:
-            return []
+        """Return sorted list of packaged example file names (without .json extension)."""
         try:
-            return sorted(p.stem for p in Path(self.example_path).glob("*.json"))
+            return sorted(p.stem for p in EXAMPLES_PATH.glob("*.json"))
         except Exception:
             logger.exception("Failed to list example files")
             return []
 
     def get_example_content(self, name: str) -> dict | None:
-        """Return the raw JSON content of an example file, or None if not found."""
-        if not self.example_path:
+        """Return the raw JSON content of a packaged example file, or None if not found."""
+        if not name or Path(name).name != name:
             return None
         try:
-            path = Path(self.example_path) / f"{name}.json"
+            path = EXAMPLES_PATH / f"{name}.json"
             with open(path, encoding="utf-8") as f:
                 return json.load(f)
         except FileNotFoundError:

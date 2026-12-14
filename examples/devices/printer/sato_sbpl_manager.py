@@ -1,6 +1,6 @@
 """Load a SATO SBPL printer from a JSON device file with the DeviceManager.
 
-``devices/SATO_SBPL.json``::
+``SATO_SBPL.json`` (packaged example in ``smartx_rfid/devices/config_examples``)::
 
     {"READER": "SATO_SBPL", "ip": "192.168.1.112", "port": 9100}
 """
@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from smartx_rfid.devices import DeviceManager
+from smartx_rfid.devices.device_manager import EXAMPLES_PATH
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s", datefmt="%H:%M:%S")
 
@@ -23,7 +24,7 @@ def on_event(device: dict, event_type: str, event_data=None):
 async def main():
     # DeviceManager loads every JSON of a folder; copy only the SBPL one.
     folder = Path(tempfile.mkdtemp())
-    shutil.copy(Path(__file__).resolve().parents[3] / "devices" / "SATO_SBPL.json", folder)
+    shutil.copy(Path(EXAMPLES_PATH) / "SATO_SBPL.json", folder)
 
     manager = DeviceManager(devices_path=str(folder), event_func=on_event)
     asyncio.create_task(manager.connect_devices())
