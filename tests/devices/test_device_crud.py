@@ -267,7 +267,7 @@ class TestPackagedExamples:
 
         expected = {f[: -len(".json")] for f in os.listdir(EXAMPLES_PATH) if f.endswith(".json")}
         assert set(types) == expected
-        assert {"TCP", "SERIAL", "ZEBRA", "SATO_SBPL"} <= set(types)
+        assert {"TCP", "SERIAL", "ZebraPrinter", "SATO_SBPL"} <= set(types)
         assert types == sorted(types)
 
     def test_get_device_config_example(self, tmp_path):

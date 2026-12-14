@@ -36,7 +36,7 @@ _DEVICE_MAP = {
     "SATO_SBPL": SatoSbplPrinter,
     "ACUPAD": ACUPAD,
     "PRINTRONIX": PrintronixPrinter,
-    "ZEBRA": ZebraPrinter,
+    "ZEBRAPRINTER": ZebraPrinter,
 }
 
 

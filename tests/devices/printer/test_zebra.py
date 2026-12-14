@@ -207,7 +207,7 @@ def test_device_print_requires_connection():
 def test_device_registered_in_manager():
     from smartx_rfid.devices.device_manager import _DEVICE_MAP
 
-    assert _DEVICE_MAP["ZEBRA"] is ZebraPrinter
+    assert _DEVICE_MAP["ZEBRAPRINTER"] is ZebraPrinter
 
 
 def test_prepare_job_utf8_and_encoding():
