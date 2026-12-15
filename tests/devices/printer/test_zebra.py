@@ -6,7 +6,9 @@ import pytest_asyncio
 
 from smartx_rfid.devices import DeviceManager, ZebraPrinter
 from smartx_rfid.devices.printer.ZEBRA.protocol import (
+    backfeed_sequence,
     build_read_format,
+    build_ru_serial_format,
     build_write_epc_format,
     build_write_memory_format,
     command,
@@ -17,6 +19,7 @@ from smartx_rfid.devices.printer.ZEBRA.protocol import (
     parse_rfid_line,
     parse_serial_number,
     parse_sgd_value,
+    sgd_execute,
     sgd_get,
     sgd_set,
     split_hs_fields,
@@ -36,6 +39,18 @@ def test_command_and_sgd_builders():
     assert command("~HS") == b"~HS\r\n"
     assert sgd_get("rfid.reader_1.power.read") == b'! U1 getvar "rfid.reader_1.power.read"\r\n'
     assert sgd_set("rfid.reader_1.power.read", 20) == b'! U1 setvar "rfid.reader_1.power.read" "20"\r\n'
+    assert sgd_execute("rfid.tag.read.execute") == b'! U1 setvar "rfid.tag.read.execute"\r\n'
+
+
+def test_backfeed_sequence_builder():
+    assert backfeed_sequence("a") == b"~JSA\r\n"
+    assert backfeed_sequence("B") == b"~JSB\r\n"
+    assert backfeed_sequence("N") == b"~JSN\r\n"
+    assert backfeed_sequence("o") == b"~JSO\r\n"
+    assert backfeed_sequence(50) == b"~JS50\r\n"
+    for invalid in ("", "X", 0, 5, 15, 100):
+        with pytest.raises(ValueError):
+            backfeed_sequence(invalid)
 
 
 def test_sgd_validation():
@@ -68,6 +83,12 @@ def test_read_format_user_and_validation():
         build_read_format(())
     with pytest.raises(ValueError):
         build_read_format(("tid",), tid_bytes=0)
+
+
+def test_ru_serial_format():
+    job = build_ru_serial_format()
+    assert "^RU" in job and "^FN1^FD#H^FS" in job and "RU[" in job
+    assert "^RFW" not in job
 
 
 def test_write_epc_format():
@@ -114,6 +135,12 @@ def test_extract_messages_keeps_incomplete_line():
     assert extract_messages(buf) == []
     buf.extend(b"CD]\r\n")
     assert extract_messages(buf) == [("line", "EPC[ABCD]")]
+
+
+def test_extract_messages_unterminated_quoted_sgd_reply():
+    buf = bytearray(b'"E280.1170:Impinj"')
+    assert extract_messages(buf) == [("line", '"E280.1170:Impinj"')]
+    assert not buf
 
 
 def test_split_hs_fields():
@@ -184,6 +211,7 @@ def test_parse_rfid_line():
     assert parse_rfid_line("EPC[E2801160 6000]") == ("epc", "e28011606000")
     assert parse_rfid_line("TID[E280]") == ("tid", "e280")
     assert parse_rfid_line("USR[]") == ("user", "")
+    assert parse_rfid_line("RU[1234ABCD]") == ("serial", "1234abcd")
     assert parse_rfid_line("something else") is None
 
 
@@ -251,7 +279,12 @@ class FakeZebra:
         self.fail_jobs = False
         self.jobs: list[str] = []
         self.commands: list[str] = []
-        self.variables = {"rfid.reader_1.power.read": "22", "rfid.reader_1.power.write": "24"}
+        self.variables = {
+            "rfid.reader_1.power.read": "22",
+            "rfid.reader_1.power.write": "24",
+            "rfid.tag.read.content": "epc",
+            "rfid.tag.read.result_line1": "NO DATA",
+        }
         self.tag = {"EPC": "E28011606000020B8F3A1B2C", "TID": "E2801160600002040A8B4D3F", "USR": "00000000"}
         self.hide_serial_frame = False
         self.server: asyncio.AbstractServer | None = None
@@ -330,9 +363,11 @@ class FakeZebra:
 
     def _job(self, job: str) -> bytes:
         self.jobs.append(job)
-        headers = re.findall(r"\^HV\d+,\d+,(EPC|TID|USR)\[", job)
+        headers = re.findall(r"\^HV\d+,\d+,(EPC|TID|USR|RU)\[", job)
         if headers:
-            return "".join(f"{header}[{self.tag[header]}]\r\n" for header in headers).encode()
+            return "".join(
+                f"{header}[{self.tag[header] if header in self.tag else '1234ABCD12'}]\r\n" for header in headers
+            ).encode()
         self.printing = True
         self._tasks.append(asyncio.create_task(self._finish_job()))
         return b""
@@ -357,10 +392,18 @@ class FakeZebra:
             self.printing = False
         match = re.fullmatch(r'! U1 getvar "(.+)"', line)
         if match:
-            return f'"{self.variables.get(match[1], "?")}"\r\n'.encode()
+            suffix = "" if match[1] == "rfid.tag.read.result_line1" else "\r\n"
+            return f'"{self.variables.get(match[1], "?")}"{suffix}'.encode()
         match = re.fullmatch(r'! U1 setvar "(.+)" "(.*)"', line)
         if match:
             self.variables[match[1]] = match[2]
+        if line == '! U1 setvar "rfid.tag.read.execute"':
+            content = self.variables.get("rfid.tag.read.content", "epc")
+            area = "EPC" if content == "epc" else "TID"
+            value = self.tag[area]
+            if content == "tid information":
+                value = value[:8]
+            self.variables["rfid.tag.read.result_line1"] = value or "NO DATA"
         return b""
 
 
@@ -401,6 +444,7 @@ async def device(fake):
         poll_interval=0.05,
         reconnection_time=0.2,
         print_settle_time=0.1,
+        rfid_read_settle_time=0.01,
     )
     zebra.on_event = events
     zebra.events = events
@@ -510,10 +554,18 @@ async def test_read_rfid(device, fake):
 
 
 @pytest.mark.asyncio
+async def test_read_unique_rfid_serial(device, fake):
+    result = await device.read_unique_rfid_serial()
+    assert result == {"serial": "1234abcd12", "error": False}
+    assert "^RU" in fake.jobs[-1] and "^RFW" not in fake.jobs[-1]
+
+
+@pytest.mark.asyncio
 async def test_read_rfid_without_tag_reports_error(device, fake):
     fake.tag["EPC"] = ""
     tag = await device.read_rfid(("epc",))
     assert tag == {"epc": None, "error": True}
+    assert "^RFR" in fake.jobs[-1]
 
 
 @pytest.mark.asyncio
@@ -543,7 +595,8 @@ async def test_control_commands(device, fake):
     assert await device.cancel_print()
     assert await device.calibrate()
     assert await device.print_config_label()
-    await wait_for(lambda: {"~PP", "~PS", "~PH", "~JA", "~JC", "~WC"} <= set(fake.commands))
+    assert await device.set_backfeed_sequence("A")
+    await wait_for(lambda: {"~PP", "~PS", "~PH", "~JA", "~JC", "~WC", "~JSA"} <= set(fake.commands))
 
 
 @pytest.mark.asyncio

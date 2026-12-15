@@ -297,5 +297,28 @@ class TestPackagedExamples:
         assert manager.get_device_config_example(name) is None
 
 
+class TestDeviceInfo:
+    def test_config_is_excluded_by_default(self, manager_with_tcp):
+        info = manager_with_tcp.get_device_info("leitor_tcp")
+
+        assert len(info) == 1
+        assert "config" not in info[0]
+
+    def test_config_is_included_when_requested(self, manager_with_tcp):
+        info = manager_with_tcp.get_device_info("leitor_tcp", include_config=True)
+
+        assert info[0]["config"] == {
+            "reader": "TCP",
+            "ip": TCP_CONFIG["IP"],
+            "port": TCP_CONFIG["PORT"],
+        }
+
+    def test_config_is_included_for_all_devices(self, manager_with_tcp):
+        info = manager_with_tcp.get_device_info(include_config=True)
+
+        assert len(info) == 1
+        assert info[0]["config"]["reader"] == "TCP"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

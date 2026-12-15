@@ -22,6 +22,7 @@ from smartx_rfid.devices import (
 )
 from smartx_rfid.schemas.tag import WriteTagValidator
 from smartx_rfid.schemas.devices import GpoSchema
+from smartx_rfid.utils.event import on_event as _default_on_event
 
 
 _DEVICE_MAP = {
@@ -53,6 +54,8 @@ class DeviceManager:
         self.devices: list = []
         self._devices_path = devices_path
         self._event_func: Callable | None = event_func
+        # Extra observers (e.g. PrintJobManager). They run before ``event_func``, which keeps receiving every event.
+        self._event_listeners: list[Callable] = []
         self._connect_tasks: list[asyncio.Task] = []
         # Map device name -> list of connect tasks for per-device cancellation
         self._connect_tasks_map: Dict[str, List[asyncio.Task]] = {}
@@ -64,10 +67,35 @@ class DeviceManager:
     # ------------------------------------------------------------------
 
     def _assign_event_function(self) -> None:
-        if self._event_func is None:
+        handler = self._dispatch_event if self._event_listeners else self._event_func
+        if handler is None:
             return
         for device in self.devices:
-            device.on_event = self._event_func
+            device.on_event = handler
+
+    def _dispatch_event(self, device: dict, event_type: str, event_data=None) -> None:
+        """Fan an event out to the listeners and then to ``event_func`` (or the default handler)."""
+        for listener in list(self._event_listeners):
+            try:
+                listener(device, event_type, event_data)
+            except Exception:
+                logging.exception(f"Event listener {listener!r} failed on '{event_type}'")
+        (self._event_func or _default_on_event)(device, event_type, event_data)
+
+    def add_event_listener(self, listener: Callable) -> None:
+        """Observe every device event without replacing ``event_func``.
+
+        ``listener(device: dict, event_type: str, event_data=None)`` must be quick and synchronous; its exceptions
+        are logged and never reach the devices or ``event_func``. Works for devices loaded now or later.
+        """
+        if listener not in self._event_listeners:
+            self._event_listeners.append(listener)
+        self._assign_event_function()
+
+    def remove_event_listener(self, listener: Callable) -> None:
+        """Stop observing events (no-op if the listener is not registered)."""
+        if listener in self._event_listeners:
+            self._event_listeners.remove(listener)
 
     @staticmethod
     async def _call_method(device, method_name: str) -> None:
@@ -401,14 +429,18 @@ class DeviceManager:
             logging.error(f"❌ Error loading example config for '{name}': {e}")
             return None
 
-    def get_device_info(self, name: Optional[str] = None) -> List[Dict]:
+    def get_device_info(self, name: Optional[str] = None, include_config: bool = False) -> List[Dict]:
         if name is not None:
-            info = self._get_single_device_info(name)
+            info = self._get_single_device_info(name, include_config=include_config)
             return [info] if info else []
         devices = self.get_devices()
-        return [self._get_single_device_info(d) for d in devices if self._get_single_device_info(d) is not None]
+        return [
+            info
+            for d in devices
+            if (info := self._get_single_device_info(d, include_config=include_config)) is not None
+        ]
 
-    def _get_single_device_info(self, name: str) -> Optional[Dict]:
+    def _get_single_device_info(self, name: str, include_config: bool = False) -> Optional[Dict]:
         device = self.get_device(name)
         if not device:
             return None
@@ -418,7 +450,7 @@ class DeviceManager:
         # Timestamps
         connected_since = getattr(device, "connected_since", None)
         reading_since = getattr(device, "reading_since", None)
-        return {
+        info = {
             "name": device.name,
             "is_connected": is_connected,
             "connected_since": connected_since.isoformat() if connected_since else None,
@@ -431,6 +463,9 @@ class DeviceManager:
             "serial_number": serial_number if has_serial else "Unknown",
             "device_class": device.__class__.__name__,
         }
+        if include_config:
+            info["config"] = self.get_device_config(name)
+        return info
 
     def any_device_reading(self) -> bool:
         return any(getattr(d, "is_connected", False) and getattr(d, "is_reading", False) for d in self.devices)

@@ -57,6 +57,7 @@ class ZebraPrinter(DeviceBase, Helpers):
         status_timeout: float = 2.0,
         max_status_failures: int = 3,
         print_settle_time: float = 1.5,
+        rfid_read_settle_time: float = 12.0,
         **kwargs,
     ):
         DeviceBase.__init__(self)
@@ -71,6 +72,7 @@ class ZebraPrinter(DeviceBase, Helpers):
         self.status_timeout = status_timeout
         self.max_status_failures = max_status_failures
         self.print_settle_time = print_settle_time
+        self.rfid_read_settle_time = rfid_read_settle_time
 
         self.reader: Optional[asyncio.StreamReader] = None
         self.writer: Optional[asyncio.StreamWriter] = None
@@ -89,6 +91,7 @@ class ZebraPrinter(DeviceBase, Helpers):
         self._hs2: Optional[list[str]] = None
         self._write_lock = asyncio.Lock()
         self._request_lock = asyncio.Lock()
+        self._rfid_read_lock = asyncio.Lock()
 
         # Print tracking
         self._print_sent = False
@@ -96,6 +99,7 @@ class ZebraPrinter(DeviceBase, Helpers):
         self._print_sent_at = 0.0
         self._print_id: Optional[str] = None
         self._queue_blocked_logged_at = 0.0
+        self._rfid_reading = False
 
     # ------------------------------------------------------------------ #
     # Connection

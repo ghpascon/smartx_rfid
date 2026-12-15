@@ -23,7 +23,9 @@ from .protocol import (
     RESTART,
     RESUME,
     ZebraStatus,
+    backfeed_sequence,
     build_read_format,
+    build_ru_serial_format,
     command,
     extract_messages,
     is_error_status_reply,
@@ -210,6 +212,8 @@ class Helpers:
             if (self.writer and self.writer.is_closing()) or (self.reader and self.reader.at_eof()):
                 self.is_connected = False
                 break
+            if self._rfid_reading:
+                continue
 
             status = await self._request(command(HOST_STATUS), "status", self.status_timeout)
             if status is None:
@@ -336,6 +340,62 @@ class Helpers:
         text = await self._request(sgd_get(name), "line", timeout)
         return parse_sgd_value(text) if text is not None else None
 
+    async def _send_sgd_isolated(self, data: bytes, timeout: float) -> bool:
+        """Send an SGD action through a temporary TCP session, leaving the status socket untouched."""
+        writer = None
+        try:
+            _, writer = await asyncio.wait_for(asyncio.open_connection(self.ip, self.port), timeout=min(timeout, 3.0))
+            writer.write(data)
+            await asyncio.wait_for(writer.drain(), timeout=min(timeout, DRAIN_TIMEOUT))
+            return True
+        except (OSError, asyncio.TimeoutError):
+            return False
+        finally:
+            if writer is not None:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except OSError:
+                    pass
+
+    async def _get_variable_isolated(self, name: str, timeout: float) -> str | None:
+        """Read one scalar SGD value over a temporary connection.
+
+        Some Link-OS firmware sends quoted SGD replies without a line terminator. The shared
+        stream parser handles that framing, while a separate socket avoids an RFID read action
+        stalling the persistent status-polling connection.
+        """
+        reader = None
+        writer = None
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(self.ip, self.port), timeout=min(timeout, 3.0)
+            )
+            writer.write(sgd_get(name))
+            await asyncio.wait_for(writer.drain(), timeout=min(timeout, DRAIN_TIMEOUT))
+            buffer = bytearray()
+            deadline = asyncio.get_running_loop().time() + timeout
+            while True:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    return None
+                data = await asyncio.wait_for(reader.read(4096), timeout=remaining)
+                if not data:
+                    return None
+                buffer.extend(data)
+                for kind, text in extract_messages(buffer):
+                    if kind == "line":
+                        return parse_sgd_value(text)
+        except (OSError, asyncio.TimeoutError):
+            return None
+        finally:
+            if writer is not None:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except OSError:
+                    pass
+
     async def set_variable(self, name: str, value: Any) -> bool:
         """Write an SGD variable (``! U1 setvar``). The printer does not answer, so this only confirms the send."""
         return await self._send(sgd_set(name, value))
@@ -346,13 +406,12 @@ class Helpers:
         option: str = "NO",
         timeout: float = 10.0,
     ) -> dict[str, Any] | None:
-        """Read the tag in front of the antenna: ``{"epc", "tid", "user", "error"}``.
+        """Read tag memory using a ZPL format and return values through ``^HV``.
 
-        Only the requested ``areas`` (``epc``, ``tid``, ``user``) are present. ``error`` is ``True`` when any
-        requested area came back empty. ``option`` exists for API compatibility with other printers.
-        Returns ``None`` when the printer does not answer in time.
-
-        Note: ZPL has no read command; the printer runs a format with ``^RFR`` + ``^HV`` and feeds one label.
+        The printer feeds one label while executing ``^RFR``. ``option`` exists for API
+        compatibility with other printers. Only requested areas are returned; ``error``
+        is ``True`` if a requested area produced no value. Returns ``None`` if the printer
+        does not answer before ``timeout``.
         """
         selected = normalize_areas(areas)
         job = build_read_format(selected)
@@ -362,6 +421,19 @@ class Helpers:
         tag: dict[str, Any] = {area: result.get(area) or None for area in selected}
         tag["error"] = any(tag[area] is None for area in selected)
         return tag
+
+    async def read_unique_rfid_serial(self, timeout: float = 10.0) -> dict[str, Any] | None:
+        """Read the ``^RU`` hexadecimal serial derived from TID (not the full TID).
+
+        The format returns the generated 38-bit serial to the host and does not
+        write EPC memory. As a ZPL label format, it can advance the media.
+        """
+        job = build_ru_serial_format()
+        result = await self._request(f"{job}\r\n".encode("ascii"), "rfid", timeout, areas=("serial",))
+        if result is None:
+            return None
+        serial = result.get("serial") or None
+        return {"serial": serial, "error": serial is None}
 
     async def get_rfid_power(self, timeout: float = 2.0) -> dict[str, str | None]:
         """RFID antenna power in dBm: ``{"read": ..., "write": ...}`` (``rfid.reader_1.power.*``)."""
@@ -401,6 +473,10 @@ class Helpers:
     async def feed(self) -> bool:
         """Feed one blank label (``~PH``)."""
         return await self._send(command(FEED))
+
+    async def set_backfeed_sequence(self, value: str | int) -> bool:
+        """Configure automatic media backfeed (``~JS``); this does not rewind immediately."""
+        return await self._send(backfeed_sequence(value))
 
     async def calibrate(self) -> bool:
         """Media calibration (``~JC``)."""

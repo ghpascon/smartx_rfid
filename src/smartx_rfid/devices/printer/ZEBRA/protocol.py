@@ -42,14 +42,14 @@ RFID_BANKS = {"reserved": 0, "epc": 1, "tid": 2, "user": 3}
 RFID_AREAS = ("epc", "tid", "user")
 # Header written by ^HV for each area; the reply line looks like ``EPC[E2801160...]``.
 _AREA_HEADERS = {"epc": "EPC", "tid": "TID", "user": "USR"}
-_HEADER_AREAS = {header: area for area, header in _AREA_HEADERS.items()}
+_HEADER_AREAS = {header: area for area, header in _AREA_HEADERS.items()} | {"RU": "serial"}
 
 # ^HV returns at most this many characters per field (1 to 256).
 HV_MAX_CHARS = 128
 
 _HEX = re.compile(r"[0-9A-Fa-f]+")
 _SGD_NAME = re.compile(r"[A-Za-z0-9_.\-]+")
-_RFID_LINE = re.compile(r"^(EPC|TID|USR)\[(.*)\]$")
+_RFID_LINE = re.compile(r"^(EPC|TID|USR|RU)\[(.*)\]$")
 _HOST_ID = re.compile(
     r"^(?P<model>[^,]+),(?P<firmware>[^,]+),(?P<dpmm>\d+),(?P<memory>\d+\s*KB)(?:,(?P<options>.*))?$", re.I
 )
@@ -58,6 +58,20 @@ _HOST_ID = re.compile(
 def command(text: str) -> bytes:
     """Encode a single host command (``~HS``, ``~JA``, ...) terminated by CR LF."""
     return (text + CRLF).encode("ascii")
+
+
+def backfeed_sequence(value: str | int) -> bytes:
+    """Build ``~JS`` to configure the printer's automatic backfeed sequence.
+
+    Supported values: ``A`` (after), ``B`` (before), ``N`` (normal), ``O`` (off),
+    or a percentage from 10 to 90 in increments of 10. This configures backfeed
+    during the print cycle; it does not immediately reverse-feed the media.
+    """
+    sequence = str(value).strip().upper()
+    if sequence not in {"A", "B", "N", "O"}:
+        if not sequence.isdigit() or not 10 <= int(sequence) <= 90 or int(sequence) % 10:
+            raise ValueError("backfeed must be A, B, N, O, or a percentage from 10 to 90 in steps of 10")
+    return command(f"~JS{sequence}")
 
 
 # --------------------------------------------------------------------------- #
@@ -76,6 +90,12 @@ def sgd_set(name: str, value: Any) -> bytes:
     if any(char in text for char in '"\r\n'):
         raise ValueError("SGD value cannot contain quotes or line breaks")
     return f'! U1 setvar "{name}" "{text}"{CRLF}'.encode("ascii", errors="replace")
+
+
+def sgd_execute(name: str) -> bytes:
+    """Execute an SGD action exposed as a ``setvar`` without a value."""
+    _check_sgd_name(name)
+    return f'! U1 setvar "{name}"{CRLF}'.encode("ascii")
 
 
 def sgd_do(name: str, value: str = "") -> bytes:
@@ -156,6 +176,16 @@ def build_read_format(
         parts.append(f"^FH_^HV{number},{HV_MAX_CHARS},{_AREA_HEADERS[area]}[,]_0D_0A,F^FS")
     parts.append("^XZ")
     return "".join(parts)
+
+
+def build_ru_serial_format() -> str:
+    """Build a ZPL format that returns the ``^RU`` 38-bit TID-derived serial.
+
+    ``#H`` inserts the serial in hexadecimal and ``^HV`` returns it to the host
+    under the ``RU[...]`` marker. This does not write to the EPC bank, but it
+    executes a label format and can advance the media.
+    """
+    return "^XA^RS8,,,1,N^RU^FO10,10^A0N,50,50^FN1^FS^FN1^FD#H^FS^FH_^HV1,128,RU[,]_0D_0A,F^FS^XZ"
 
 
 def build_write_epc_format(
@@ -246,6 +276,20 @@ def extract_messages(buffer: bytearray) -> list[tuple[str, str]]:
         if stx != 0:
             # Text that arrives before the next frame (or without any frame) is made of lines.
             end = stx if stx > 0 else buffer.rfind(b"\n") + 1
+            if end <= 0 and buffer.startswith(b'"'):
+                # SGD getvar replies from some Link-OS firmware are quoted but have no CR/LF.
+                escaped = False
+                for index in range(1, len(buffer)):
+                    byte = buffer[index]
+                    if byte == ord('"') and not escaped:
+                        trailing = bytes(buffer[index + 1 :])
+                        if trailing in (b"", b"\r"):
+                            end = index + 1
+                            break
+                    if byte == ord("\\") and not escaped:
+                        escaped = True
+                    else:
+                        escaped = False
             if end <= 0:
                 break
             chunk = bytes(buffer[:end])

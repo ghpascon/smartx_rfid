@@ -7,7 +7,8 @@ Run, choose the function by number and follow the prompts::
 The IP (optionally ``ip:port``) can also be given with the ``ZEBRA_IP`` environment variable. Menu ``0`` leaves.
 
 Notes:
-- RFID read in ZPL is a format (``^RFR`` + ``^HV``): the printer feeds one label while it reads.
+- RFID reads use a ZPL format (``^RFR`` + ``^HV``) and feed one label while reading.
+- The ``^RU`` diagnostic returns a 38-bit hexadecimal serial derived from the TID; it is not the full TID and can advance media.
 - RFID writes use ``^RS8,,,<attempts>,P``: if the tag cannot be written the printer pauses; use
   the "Pausar / retomar" option (or ``resume()``) to continue.
 """
@@ -104,15 +105,28 @@ async def status(printer: ZebraPrinter) -> None:
 
 
 async def read_rfid(printer: ZebraPrinter) -> None:
-    areas = ["epc", "tid"]
-    if (await ask("Ler tambem a memoria USER? (s/n)", "n")).lower() == "s":
-        areas.append("user")
+    area = (await ask("Ler qual dado? (epc/tid)", "epc")).lower()
+    if area not in ("epc", "tid"):
+        print("  Escolha invalida. Digite epc ou tid.")
+        return
     print("  Posicione a etiqueta na antena. A impressora vai avancar uma etiqueta...")
-    tag = await printer.read_rfid(tuple(areas))
+    tag = await printer.read_rfid((area,))
     if tag is None:
         print("  Sem resposta (tempo esgotado).")
         return
     show("Tag lida" + (" (com falha)" if tag["error"] else ""), {k: v for k, v in tag.items() if k != "error"})
+
+
+async def read_ru_serial(printer: ZebraPrinter) -> None:
+    print("  ^RU gera um serial hexadecimal de 38 bits derivado do TID; nao retorna o TID completo nem grava no EPC.")
+    if (await ask("Executar leitura ^RU? Pode avancar uma etiqueta (s/n)", "n")).lower() != "s":
+        print("  Leitura ^RU cancelada.")
+        return
+    result = await printer.read_unique_rfid_serial()
+    if result is None:
+        print("  Sem resposta da impressora.")
+        return
+    show("Serial unico derivado do TID (^RU/#H)", result)
 
 
 async def write_epc(printer: ZebraPrinter) -> None:
@@ -183,6 +197,16 @@ async def feed(printer: ZebraPrinter) -> None:
     ok(await printer.feed())
 
 
+async def backfeed_sequence(printer: ZebraPrinter) -> None:
+    print("  A=depois, B=antes, N=normal, O=desativado ou percentual 10-90.")
+    print("  ~JS configura o backfeed automatico; nao recua a etiqueta imediatamente.")
+    value = await ask("Sequencia de backfeed", "N")
+    try:
+        ok(await printer.set_backfeed_sequence(value))
+    except ValueError as e:
+        print(f"  Valor invalido: {e}")
+
+
 async def calibrate(printer: ZebraPrinter) -> None:
     action = await ask("1 = calibrar midia, 2 = calibrar RFID", "1")
     ok(await (printer.calibrate() if action == "1" else printer.calibrate_rfid()))
@@ -228,6 +252,7 @@ MENU = [
     ("Informacoes e numero de serie", info),
     ("Status atual", status),
     ("Ler EPC / TID da tag", read_rfid),
+    ("Ler serial unico derivado do TID (^RU)", read_ru_serial),
     ("Gravar EPC (e imprimir texto)", write_epc),
     ("Imprimir etiqueta de texto", print_label),
     ("Imprimir lista de EPCs sequenciais (fila)", print_list),
@@ -236,6 +261,7 @@ MENU = [
     ("Pausar / retomar", pause_resume),
     ("Cancelar todas as impressoes", cancel),
     ("Avancar uma etiqueta", feed),
+    ("Configurar backfeed automatico (~JS)", backfeed_sequence),
     ("Calibrar midia / RFID", calibrate),
     ("Potencia RFID (ler / alterar)", rfid_power),
     ("Erros e avisos da impressora", errors),
