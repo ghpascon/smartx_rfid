@@ -40,6 +40,7 @@ class SIMULATOR(DeviceBase):
         epc_len: int = 24,
         tid_len: int = 24,
         gpi_start: bool = False,
+        serial_number: Optional[str] = None,
         **kwargs,
     ):
         DeviceBase.__init__(self)
@@ -55,7 +56,7 @@ class SIMULATOR(DeviceBase):
         # Runtime state
         self.is_connected = False
         self.is_reading = False
-        self.serial_number: Optional[str] = None
+        self.serial_number: Optional[str] = serial_number
 
         # Send parameters
         try:
@@ -75,13 +76,15 @@ class SIMULATOR(DeviceBase):
             self._tid_counter = int(str(tid_start), 16)
         except Exception:
             self._tid_counter = 0
+        self._antenna_counter = 0
 
         # Internal control
         self._send_task: Optional[asyncio.Task] = None
         self._stop_connection = False
 
         # Simulated reader state (general RFID API)
-        self.serial_number = "SIMULATOR-0001"
+        if self.serial_number is None:
+            self.serial_number = "SIMULATOR-0001"
         self.read_power = 22
         self.session = 1
         self.rf_mode = 5
@@ -178,7 +181,8 @@ class SIMULATOR(DeviceBase):
             tid = self._fmt_hex(self._tid_counter, self._tid_len)
             rssi = -random.randint(30, 80)
 
-            tag = {"epc": epc, "tid": tid, "ant": 1, "rssi": rssi}
+            antenna = self._antenna_counter % 4 + 1
+            tag = {"epc": epc, "tid": tid, "ant": antenna, "rssi": rssi}
             self._tag_buffer[epc] = tag
             try:
                 # Emit a tag event compatible with other devices
@@ -189,6 +193,7 @@ class SIMULATOR(DeviceBase):
             # increment for next tag
             self._epc_counter += 1
             self._tid_counter += 1
+            self._antenna_counter += 1
 
             try:
                 await asyncio.sleep(self.send_interval)

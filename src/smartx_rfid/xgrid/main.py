@@ -1,0 +1,344 @@
+import asyncio
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+import time
+from typing import Any
+import logging
+import httpx
+from .xbridge import Xbridge, XbridgeConfig
+
+logger = logging.getLogger(__name__)
+
+
+class XgridManager:
+    def __init__(
+        self,
+        url: str,
+        user: str,
+        password: str,
+        *,
+        timeout: float = 30.0,
+        xbridge_config: XbridgeConfig | None = None,
+        payload_max_retries: int = 2,
+        payload_retry_backoff: float = 0.5,
+    ):
+        if payload_max_retries < 0:
+            raise ValueError("payload_max_retries não pode ser negativo")
+        if payload_retry_backoff < 0:
+            raise ValueError("payload_retry_backoff não pode ser negativo")
+        self.url = url.rstrip("/")
+        self.user = user
+        self.password = password
+        self.payload_max_retries = payload_max_retries
+        self.payload_retry_backoff = payload_retry_backoff
+        self.xbridge_config = xbridge_config
+
+        self._client = httpx.AsyncClient(base_url=f"{self.url}/", timeout=timeout)
+        self._auth_lock = asyncio.Lock()
+        self._token: str | None = None
+        self._token_expires_at: datetime | None = None
+        self._auth_content: dict[str, Any] | None = None
+        self._master_access_denied = False
+        self._xbridge = (
+            Xbridge(
+                config=xbridge_config,
+                send_tags=self._send_xbridge_tags,
+                send_keepalive=self._send_xbridge_keepalive,
+                retry_delay=payload_retry_backoff,
+            )
+            if xbridge_config is not None
+            else None
+        )
+        self._xbridge_start_task: asyncio.Task[None] | None = None
+        if self._xbridge is not None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                # Construction often happens before asyncio.run(). The first async
+                # entry point or an explicit start_xbridge() will retry startup.
+                logger.debug("Xbridge startup deferred: no running event loop")
+            else:
+                try:
+                    task = loop.create_task(self._xbridge.start())
+                    task.add_done_callback(self._on_xbridge_start_done)
+                    self._xbridge_start_task = task
+                except Exception:
+                    logger.exception("Could not schedule Xbridge startup; startup remains available explicitly")
+
+    @staticmethod
+    def _on_xbridge_start_done(task: asyncio.Task[None]) -> None:
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            logger.error(
+                "Automatic Xbridge startup failed; call start_xbridge() to retry",
+                exc_info=(type(error), error, error.__traceback__),
+            )
+
+    async def __aenter__(self) -> "XgridManager":
+        await self.start_xbridge()
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Close the underlying HTTP connection pool."""
+        if self._xbridge is not None:
+            await self._xbridge.close()
+        await self._client.aclose()
+
+    @staticmethod
+    def _parse_expiration(value: Any) -> datetime | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            expiration = value
+        elif isinstance(value, (int, float)):
+            expiration = datetime.fromtimestamp(value, tz=timezone.utc)
+        elif isinstance(value, str):
+            try:
+                expiration = datetime.fromtimestamp(float(value), tz=timezone.utc)
+            except ValueError:
+                try:
+                    expiration = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError:
+                    expiration = parsedate_to_datetime(value)
+        else:
+            raise TypeError("expires_at precisa ser datetime, timestamp ou string de data válida")
+
+        if expiration.tzinfo is None:
+            expiration = expiration.replace(tzinfo=timezone.utc)
+        return expiration.astimezone(timezone.utc)
+
+    def _token_is_valid(self) -> bool:
+        if not self._token:
+            return False
+        if self._token_expires_at is None:
+            return True
+        return datetime.now(timezone.utc) < self._token_expires_at
+
+    async def _authenticate(self) -> str:
+        response = await self._client.post(
+            "api/auth/login",
+            json={"username": self.user, "password": self.password},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        content = payload.get("content", payload) if isinstance(payload, dict) else None
+        if not isinstance(content, dict):
+            raise ValueError("Resposta de autenticação inválida: esperado um objeto content")
+
+        role = content.get("role")
+        if isinstance(role, str) and role.strip().casefold() == "master":
+            self._master_access_denied = True
+            self._invalidate_token()
+            raise PermissionError("Usuários com role 'master' não têm acesso ao Xgrid")
+
+        token = content.get("token")
+        if not isinstance(token, str) or not token:
+            raise ValueError("Resposta de autenticação não contém um token válido")
+
+        self._token = token
+        self._token_expires_at = self._parse_expiration(content.get("expires_at"))
+        self._auth_content = content
+        return token
+
+    async def auth(self) -> str:
+        """Authenticate explicitly and cache the returned token.
+
+        The API response can be either the content object directly or an object
+        containing ``content`` with ``username``, ``token`` and ``expires_at``.
+        """
+        self._raise_if_master_access_denied()
+        async with self._auth_lock:
+            self._raise_if_master_access_denied()
+            return await self._authenticate()
+
+    async def ensure_token(self) -> str:
+        """Return a usable token, re-authenticating before it expires."""
+        self._raise_if_master_access_denied()
+        if self._token_is_valid():
+            assert self._token is not None
+            return self._token
+        async with self._auth_lock:
+            self._raise_if_master_access_denied()
+            if self._token_is_valid():
+                assert self._token is not None
+                return self._token
+            return await self._authenticate()
+
+    def _raise_if_master_access_denied(self) -> None:
+        if self._master_access_denied:
+            raise PermissionError("Acesso ao Xgrid bloqueado: o usuário autenticado possui role 'master'")
+
+    def _invalidate_token(self, token: str | None = None) -> None:
+        # A failed request must not erase a newer token installed by another task.
+        if token is None or token == self._token:
+            self._token = None
+            self._token_expires_at = None
+            self._auth_content = None
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        token = await self.ensure_token()
+        headers = dict(kwargs.pop("headers", {}) or {})
+        headers["Authorization"] = f"Bearer {token}"
+
+        try:
+            response = await self._client.request(
+                method,
+                path.lstrip("/"),
+                params=params,
+                json=json,
+                headers=headers,
+                **kwargs,
+            )
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if 400 <= exc.response.status_code < 500:
+                self._invalidate_token(token)
+            raise
+
+        if response.status_code == httpx.codes.NO_CONTENT or not response.content:
+            return None
+        return response.json()
+
+    async def _request_with_retries(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+    ) -> Any:
+        """Retry transient transport, 429, and server failures for Xbridge payloads."""
+        attempts = self.payload_max_retries + 1
+        for attempt in range(1, attempts + 1):
+            try:
+                return await self._request(method, path, params=params, json=json)
+            except httpx.HTTPStatusError as exc:
+                retryable = exc.response.status_code == 429 or exc.response.status_code >= 500
+                if not retryable or attempt == attempts:
+                    raise
+                logger.warning(
+                    "Xbridge request received HTTP %s (attempt %d/%d)",
+                    exc.response.status_code,
+                    attempt,
+                    attempts,
+                )
+            except httpx.RequestError:
+                if attempt == attempts:
+                    raise
+                logger.warning("Xbridge request transport failure (attempt %d/%d)", attempt, attempts, exc_info=True)
+
+            await asyncio.sleep(self.payload_retry_backoff * attempt)
+        raise RuntimeError("Xbridge retry loop terminou sem resultado")
+
+    # Test auth
+    async def test_auth(self) -> bool:
+        return await self._request("GET", "api/auth/me")
+
+    # XBRIDGE ENDPOINTS
+    async def _send_xbridge_tags(self, tags: list[dict[str, Any]]) -> Any:
+        await self.ensure_token()
+        started_at = time.perf_counter()
+        tag_count = len(tags)
+        logger.info("Sending Xbridge tag batch: tags=%d", tag_count)
+        try:
+            result = await self._request_with_retries("POST", "api/xbridge/tags", json=tags)
+        except httpx.HTTPStatusError as exc:
+            elapsed = time.perf_counter() - started_at
+            response_body = exc.response.text[:1000]
+            logger.error(
+                "Xbridge tag batch rejected: status=%d tags=%d elapsed=%.3fs response=%s",
+                exc.response.status_code,
+                tag_count,
+                elapsed,
+                response_body,
+            )
+            raise
+        except Exception:
+            elapsed = time.perf_counter() - started_at
+            logger.error("Xbridge tag batch failed: tags=%d elapsed=%.3fs", tag_count, elapsed, exc_info=True)
+            raise
+
+        elapsed = time.perf_counter() - started_at
+        logger.info("Xbridge tag batch sent successfully: tags=%d elapsed=%.3fs result=%s", tag_count, elapsed, result)
+        return result
+
+    async def _send_xbridge_keepalive(self, device_data: Any) -> Any:
+        await self.ensure_token()
+        data = {"devices": device_data}
+        device_count = len(device_data) if isinstance(device_data, list) else None
+        started_at = time.perf_counter()
+        logger.info(
+            "Sending Xbridge keepalive: devices=%d",
+            device_count if device_count is not None else 1,
+        )
+        try:
+            result = await self._request_with_retries("POST", "api/xbridge/keepalive", json=data)
+        except Exception:
+            elapsed = time.perf_counter() - started_at
+            logger.exception(
+                "Xbridge keepalive failed: devices=%d elapsed=%.3fs",
+                device_count if device_count is not None else 1,
+                elapsed,
+            )
+            raise
+
+        elapsed = time.perf_counter() - started_at
+        logger.info(
+            "Xbridge keepalive sent successfully: devices=%d elapsed=%.3fs result=%s",
+            device_count if device_count is not None else 1,
+            elapsed,
+            result,
+        )
+        return result
+
+    async def xbridge_tags(self, tags: list[dict[str, Any]] | dict[str, Any]) -> Any:
+        """Queue tags for batching, or send them immediately without Xbridge config."""
+        normalized = [tags] if isinstance(tags, dict) else tags
+        if not isinstance(normalized, list) or not all(isinstance(tag, dict) for tag in normalized):
+            raise TypeError("tags precisa ser um dict ou uma lista de dicts")
+        normalized = Xbridge.serialize_tags(normalized)
+        await self.ensure_token()
+        if self._xbridge is not None:
+            return await self._xbridge.add_tags(normalized)
+        return await self._send_xbridge_tags(normalized)
+
+    async def flush_xbridge_tags(self) -> bool:
+        """Force-send queued Xbridge tags; returns False if delivery keeps failing."""
+        if self._xbridge is None:
+            return True
+        return await self._xbridge.flush()
+
+    async def start_xbridge(self) -> None:
+        """Start configured workers, retrying automatic startup failures.
+
+        Safe to call repeatedly. This is also the required fallback when this
+        manager was constructed before the asyncio event loop was started.
+        """
+        if self._xbridge is None:
+            return
+
+        task = self._xbridge_start_task
+        self._xbridge_start_task = None
+        if task is not None:
+            try:
+                await task
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Automatic Xbridge startup failed; retrying directly")
+
+        await self._xbridge.start()

@@ -45,3 +45,6 @@ class TestSimulator:
 
             assert epc2 == epc1 + 1
             assert tid2 == tid1 + 1
+            antennas = [call[0][2]["ant"] for call in calls]
+            assert antennas[:4] == [1, 2, 3, 4]
+            assert all(antenna == index % 4 + 1 for index, antenna in enumerate(antennas))

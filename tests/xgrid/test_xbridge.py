@@ -1,0 +1,148 @@
+import asyncio
+from typing import Any
+
+import httpx
+import pytest
+
+from smartx_rfid.xgrid import XbridgeConfig, XgridManager
+
+
+async def _manager(handler, **kwargs: Any) -> XgridManager:
+    manager = XgridManager(
+        "https://xgrid.test",
+        "user",
+        "password",
+        **kwargs,
+    )
+    await manager._client.aclose()
+    manager._client = httpx.AsyncClient(
+        base_url="https://xgrid.test/",
+        transport=httpx.MockTransport(handler),
+    )
+    return manager
+
+
+def test_xbridge_batches_dict_and_flushes_as_list():
+    sent_payloads = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"content": {"token": "token"}})
+        sent_payloads.append(request.read())
+        return httpx.Response(200, json={"ok": True})
+
+    async def run():
+        manager = await _manager(
+            handler,
+            xbridge_config=XbridgeConfig(batch_limit=2, tags_batch_time=10),
+        )
+        try:
+            assert await manager.xbridge_tags({"epc": "one"}) == 1
+            assert await manager.flush_xbridge_tags() is True
+            assert len(sent_payloads) == 1
+            assert httpx.Response(200, content=sent_payloads[0]).json() == [{"epc": "one"}]
+        finally:
+            await manager.aclose()
+
+    asyncio.run(run())
+
+
+def test_xbridge_retries_transient_payload_failure():
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"content": {"token": "token"}})
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(503, json={"error": "temporarily unavailable"})
+        return httpx.Response(200, json={"ok": True})
+
+    async def run():
+        manager = await _manager(handler, payload_max_retries=1, payload_retry_backoff=0)
+        try:
+            result = await manager.xbridge_tags({"epc": "one"})
+            assert result == {"ok": True}
+            assert attempts == 2
+        finally:
+            await manager.aclose()
+
+    asyncio.run(run())
+
+
+def test_tag_422_logs_server_validation_details(caplog):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"content": {"token": "token"}})
+        return httpx.Response(
+            422,
+            json={"detail": [{"loc": ["body", 0, "epc"], "msg": "field required"}]},
+        )
+
+    async def run():
+        manager = await _manager(handler)
+        try:
+            with pytest.raises(httpx.HTTPStatusError):
+                await manager.xbridge_tags({"tid": "missing-epc"})
+        finally:
+            await manager.aclose()
+
+    asyncio.run(run())
+    assert "Xbridge tag batch rejected: status=422" in caplog.text
+    assert "field required" in caplog.text
+
+
+def test_keepalive_worker_calls_data_provider_periodically():
+    keepalive_sent = asyncio.Event()
+    provider_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"content": {"token": "token"}})
+        if request.url.path == "/api/xbridge/keepalive":
+            keepalive_sent.set()
+        return httpx.Response(200, json={"ok": True})
+
+    async def get_device_data() -> dict[str, int]:
+        nonlocal provider_calls
+        provider_calls += 1
+        return {"sequence": provider_calls}
+
+    async def run():
+        manager = await _manager(
+            handler,
+            xbridge_config=XbridgeConfig(
+                keepalive_data=get_device_data,
+                keepalive_interval=0.01,
+            ),
+        )
+        try:
+            await manager.start_xbridge()
+            await asyncio.wait_for(keepalive_sent.wait(), timeout=1)
+            assert provider_calls >= 1
+        finally:
+            await manager.aclose()
+
+    asyncio.run(run())
+
+
+def test_plain_xgrid_does_not_batch_or_start_xbridge():
+    sent_payloads = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"content": {"token": "token"}})
+        sent_payloads.append(request.read())
+        return httpx.Response(200, json={"ok": True})
+
+    async def run():
+        manager = await _manager(handler)
+        try:
+            assert await manager.xbridge_tags({"epc": "one"}) == {"ok": True}
+            assert len(sent_payloads) == 1
+            assert httpx.Response(200, content=sent_payloads[0]).json() == [{"epc": "one"}]
+        finally:
+            await manager.aclose()
+
+    asyncio.run(run())
