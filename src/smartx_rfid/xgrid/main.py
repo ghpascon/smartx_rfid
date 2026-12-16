@@ -85,6 +85,7 @@ class XgridManager:
 
     async def aclose(self) -> None:
         """Close the underlying HTTP connection pool."""
+        logger.info("Closing Xgrid manager: url=%s", self.url)
         if self._xbridge is not None:
             await self._xbridge.close()
         await self._client.aclose()
@@ -120,29 +121,59 @@ class XgridManager:
         return datetime.now(timezone.utc) < self._token_expires_at
 
     async def _authenticate(self) -> str:
-        response = await self._client.post(
-            "api/auth/login",
-            json={"username": self.user, "password": self.password},
-        )
-        response.raise_for_status()
+        logger.info("Xgrid login attempt: url=%s user=%s", self.url, self.user)
+        started_at = time.perf_counter()
+        try:
+            response = await self._client.post(
+                "api/auth/login",
+                json={"username": self.user, "password": self.password},
+            )
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            logger.error(
+                "Xgrid login rejected: user=%s status=%d elapsed=%.3fs",
+                self.user,
+                exc.response.status_code,
+                time.perf_counter() - started_at,
+            )
+            raise
+        except httpx.RequestError as exc:
+            logger.error(
+                "Xgrid login transport failure: url=%s user=%s error=%s: %s",
+                self.url,
+                self.user,
+                type(exc).__name__,
+                exc,
+            )
+            raise
+
         payload = response.json()
         content = payload.get("content", payload) if isinstance(payload, dict) else None
         if not isinstance(content, dict):
+            logger.error("Xgrid login returned an invalid response: user=%s", self.user)
             raise ValueError("Resposta de autenticação inválida: esperado um objeto content")
 
         role = content.get("role")
         if isinstance(role, str) and role.strip().casefold() == "master":
             self._master_access_denied = True
             self._invalidate_token()
+            logger.error("Xgrid access denied: user=%s has role 'master'", self.user)
             raise PermissionError("Usuários com role 'master' não têm acesso ao Xgrid")
 
         token = content.get("token")
         if not isinstance(token, str) or not token:
+            logger.error("Xgrid login response has no valid token: user=%s", self.user)
             raise ValueError("Resposta de autenticação não contém um token válido")
 
         self._token = token
         self._token_expires_at = self._parse_expiration(content.get("expires_at"))
         self._auth_content = content
+        logger.info(
+            "Xgrid login successful: user=%s expires_at=%s elapsed=%.3fs",
+            self.user,
+            self._token_expires_at.isoformat() if self._token_expires_at else "never",
+            time.perf_counter() - started_at,
+        )
         return token
 
     async def auth(self) -> str:
@@ -162,6 +193,8 @@ class XgridManager:
         if self._token_is_valid():
             assert self._token is not None
             return self._token
+        if self._token:
+            logger.info("Xgrid token expired; re-authenticating")
         async with self._auth_lock:
             self._raise_if_master_access_denied()
             if self._token_is_valid():
@@ -176,6 +209,8 @@ class XgridManager:
     def _invalidate_token(self, token: str | None = None) -> None:
         # A failed request must not erase a newer token installed by another task.
         if token is None or token == self._token:
+            if self._token:
+                logger.info("Xgrid token invalidated")
             self._token = None
             self._token_expires_at = None
             self._auth_content = None
@@ -205,6 +240,12 @@ class XgridManager:
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
             if 400 <= exc.response.status_code < 500:
+                logger.warning(
+                    "Xgrid request failed with HTTP %d: %s %s",
+                    exc.response.status_code,
+                    method,
+                    path,
+                )
                 self._invalidate_token(token)
             raise
 

@@ -94,6 +94,12 @@ class Xbridge:
             self._tags_task = tags_task
             self._keepalive_task = keepalive_task
             self._started = True
+            logger.info(
+                "Xbridge started: batch_limit=%d tags_batch_time=%.1fs keepalive=%s",
+                self.config.batch_limit,
+                self.config.tags_batch_time,
+                f"every {self.config.keepalive_interval}s" if keepalive_task is not None else "disabled",
+            )
 
     async def add_tags(self, tags: dict[str, Any] | list[dict[str, Any]]) -> int:
         normalized = [tags] if isinstance(tags, dict) else tags
@@ -140,6 +146,7 @@ class Xbridge:
     async def close(self, *, flush: bool = True) -> None:
         if self._closed:
             return
+        logger.info("Closing Xbridge: flush=%s queued_tags=%d", flush, len(self._queue))
         self._closed = True
         self._stop_event.set()
         for task in (self._tags_task, self._keepalive_task):
