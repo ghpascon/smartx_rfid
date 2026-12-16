@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
 from fastapi.encoders import jsonable_encoder
+from smartx_rfid.devices import DeviceManager
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,7 @@ class XbridgeConfig:
 
     batch_limit: int = 100
     tags_batch_time: float = 3.0
-    keepalive_data: KeepaliveDataProvider | None = None
+    device_manager: DeviceManager | None = None
     keepalive_interval: float | None = None
     max_queue_size: int = 10_000
     loop_restart_delay: float = 1.0
@@ -32,8 +33,8 @@ class XbridgeConfig:
             raise ValueError("tags_batch_time precisa ser maior que zero")
         if self.keepalive_interval is not None and self.keepalive_interval <= 0:
             raise ValueError("keepalive_interval precisa ser maior que zero")
-        if self.keepalive_data is not None and self.keepalive_interval is None:
-            raise ValueError("keepalive_interval é obrigatório quando keepalive_data é configurado")
+        if self.device_manager is not None and self.keepalive_interval is None:
+            raise ValueError("keepalive_interval é obrigatório quando device_manager é configurado")
         if self.loop_restart_delay < 0:
             raise ValueError("intervalos de retry não podem ser negativos")
         if self.max_queue_size < self.batch_limit:
@@ -78,7 +79,7 @@ class Xbridge:
                 tags_task = asyncio.create_task(self._supervise(self._tags_worker, "tags"))
                 created_tasks.append(tags_task)
                 keepalive_task = None
-                if self.config.keepalive_data is not None and self.config.keepalive_interval is not None:
+                if self.config.device_manager is not None and self.config.keepalive_interval is not None:
                     keepalive_task = asyncio.create_task(self._supervise(self._keepalive_worker, "keepalive"))
                     created_tasks.append(keepalive_task)
             except Exception:
@@ -236,11 +237,11 @@ class Xbridge:
                 return False
 
     async def _keepalive_worker(self) -> None:
-        assert self.config.keepalive_data is not None
+        assert self.config.device_manager is not None
         assert self.config.keepalive_interval is not None
         while not self._stop_event.is_set():
             try:
-                data = self.config.keepalive_data()
+                data = self.config.device_manager.get_device_info(include_config=True)
                 if inspect.isawaitable(data):
                     data = await data
                 result = await self._send_keepalive(data)

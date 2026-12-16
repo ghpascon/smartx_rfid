@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 import pytest
 
+from smartx_rfid.devices import DeviceManager
 from smartx_rfid.xgrid import XbridgeConfig, XgridManager
 
 
@@ -93,34 +94,45 @@ def test_tag_422_logs_server_validation_details(caplog):
     assert "field required" in caplog.text
 
 
-def test_keepalive_worker_calls_data_provider_periodically():
+def test_keepalive_worker_reads_device_manager_periodically():
     keepalive_sent = asyncio.Event()
-    provider_calls = 0
+    second_provider_call = asyncio.Event()
+    payloads = []
+
+    class TrackingDeviceManager(DeviceManager):
+        def __init__(self):
+            super().__init__(devices_path="")
+            self.provider_calls = 0
+
+        def get_device_info(self, name=None, include_config=False):
+            self.provider_calls += 1
+            if self.provider_calls >= 2:
+                second_provider_call.set()
+            return [{"sequence": self.provider_calls}]
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/auth/login":
             return httpx.Response(200, json={"content": {"token": "token"}})
         if request.url.path == "/api/xbridge/keepalive":
+            payloads.append(httpx.Response(200, content=request.read()).json())
             keepalive_sent.set()
         return httpx.Response(200, json={"ok": True})
 
-    async def get_device_data() -> dict[str, int]:
-        nonlocal provider_calls
-        provider_calls += 1
-        return {"sequence": provider_calls}
-
     async def run():
+        device_manager = TrackingDeviceManager()
         manager = await _manager(
             handler,
             xbridge_config=XbridgeConfig(
-                keepalive_data=get_device_data,
+                device_manager=device_manager,
                 keepalive_interval=0.01,
             ),
         )
         try:
             await manager.start_xbridge()
             await asyncio.wait_for(keepalive_sent.wait(), timeout=1)
-            assert provider_calls >= 1
+            await asyncio.wait_for(second_provider_call.wait(), timeout=1)
+            assert device_manager.provider_calls >= 2
+            assert payloads[0] == {"devices": [{"sequence": 1}]}
         finally:
             await manager.aclose()
 

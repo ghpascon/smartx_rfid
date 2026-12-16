@@ -2,6 +2,7 @@ import asyncio
 
 import httpx
 
+from smartx_rfid.devices import DeviceManager
 from smartx_rfid.xgrid import XbridgeConfig, XgridManager
 
 
@@ -11,7 +12,7 @@ def _manager(handler) -> XgridManager:
         "user",
         "password",
         xbridge_config=XbridgeConfig(
-            keepalive_data=lambda: {"alive": True},
+            device_manager=DeviceManager(devices_path=""),
             keepalive_interval=0.01,
         ),
     )

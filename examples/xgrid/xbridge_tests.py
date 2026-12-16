@@ -52,9 +52,7 @@ async def main():
         url="http://localhost:8000",
         user=os.getenv("XGRID_USER"),
         password=os.getenv("XGRID_PASSWORD"),
-        xbridge_config=XbridgeConfig(
-            keepalive_data=lambda: devices.get_device_info(include_config=True), keepalive_interval=10
-        ),
+        xbridge_config=XbridgeConfig(device_manager=devices, keepalive_interval=10),
     )
     await devices.connect_devices()
     while True:
