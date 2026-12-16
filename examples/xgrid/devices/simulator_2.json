@@ -1,8 +1,8 @@
 {
-    "reader": "SIMULATOR",
-    "start_reading": true,
-    "send_interval": 0.75,
-    "serial_number": "SIMULATOR-0002",
-    "epc_start": "000000000000000000000001",
-    "tid_start": "e28000000000000000000001"
+  "reader": "SIMULATOR",
+  "epc_start": "000000000000000000000001",
+  "tid_start": "e28000000000000000000001",
+  "send_interval": 0.75,
+  "serial_number": "SIMULATOR-0002",
+  "start_reading": true
 }

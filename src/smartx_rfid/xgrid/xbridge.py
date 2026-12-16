@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 PayloadSender = Callable[[Any], Awaitable[Any]]
 KeepaliveDataProvider = Callable[[], Any | Awaitable[Any]]
+JobHandler = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 @dataclass(slots=True)
@@ -52,8 +53,12 @@ class Xbridge:
         retry_delay: float = 0.5,
     ) -> None:
         self.config = config
+        self.device_manager = config.device_manager
         self._send_tags = send_tags
         self._send_keepalive = send_keepalive
+        self._job_handlers: dict[str, JobHandler] = {
+            "config_reader": self._handle_config_reader_job,
+        }
         self._retry_delay = max(0.0, retry_delay)
         self._queue: list[dict[str, Any]] = []
         self._queue_lock = asyncio.Lock()
@@ -79,7 +84,7 @@ class Xbridge:
                 tags_task = asyncio.create_task(self._supervise(self._tags_worker, "tags"))
                 created_tasks.append(tags_task)
                 keepalive_task = None
-                if self.config.device_manager is not None and self.config.keepalive_interval is not None:
+                if self.device_manager is not None and self.config.keepalive_interval is not None:
                     keepalive_task = asyncio.create_task(self._supervise(self._keepalive_worker, "keepalive"))
                     created_tasks.append(keepalive_task)
             except Exception:
@@ -237,16 +242,17 @@ class Xbridge:
                 return False
 
     async def _keepalive_worker(self) -> None:
-        assert self.config.device_manager is not None
+        assert self.device_manager is not None
         assert self.config.keepalive_interval is not None
         while not self._stop_event.is_set():
             try:
-                data = self.config.device_manager.get_device_info(include_config=True)
+                data = self.device_manager.get_device_info(include_config=True)
                 if inspect.isawaitable(data):
                     data = await data
                 result = await self._send_keepalive(data)
                 if result is False:
                     raise RuntimeError("Xgrid recusou o payload de keepalive")
+                await self._handle_keepalive_jobs(result)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -261,3 +267,46 @@ class Xbridge:
             await asyncio.wait_for(self._stop_event.wait(), timeout=seconds)
         except asyncio.TimeoutError:
             pass
+
+    # JOBS
+    async def _handle_keepalive_jobs(self, result: Any) -> None:
+        """Dispatch keepalive jobs to the registered handler for each job type."""
+        if self.device_manager is None or not isinstance(result, dict):
+            return
+
+        jobs = result.get("jobs")
+        if not isinstance(jobs, list):
+            return
+
+        for job in jobs:
+            if not isinstance(job, dict):
+                logger.warning("Ignorando job inválido recebido no keepalive Xbridge: %r", job)
+                continue
+            job_type = job.get("type")
+            normalized_type = job_type.strip().casefold() if isinstance(job_type, str) else ""
+            handler = self._job_handlers.get(normalized_type)
+            if handler is None:
+                logger.warning("Nenhum handler registrado para job Xbridge do tipo %r", job_type)
+                continue
+
+            try:
+                await handler(job)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.exception("Falha ao processar job Xbridge do tipo %r: %s", job_type, e)
+
+    async def _handle_config_reader_job(self, job: dict[str, Any]) -> None:
+        """Merge and apply a reader configuration job to its matching device."""
+        if not self.device_manager:
+            logger.warning("Job config_reader ignorado: DeviceManager não configurado")
+            return
+
+        serial_number = job.get("serial_number")
+        data = job.get("data")
+        device_name = self.device_manager.get_device_name_by_serial(serial_number)
+        success, error = await self.device_manager.update_device_config(device_name, data)
+        if not success:
+            logger.error("Job config_reader falhou no device %r: %s", device_name, error)
+        else:
+            logger.info("Job config_reader aplicado ao device %r (serial=%s)", device_name, serial_number)

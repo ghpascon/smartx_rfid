@@ -6,6 +6,7 @@ import pytest
 
 from smartx_rfid.devices import DeviceManager
 from smartx_rfid.xgrid import XbridgeConfig, XgridManager
+from smartx_rfid.xgrid.xbridge import Xbridge
 
 
 async def _manager(handler, **kwargs: Any) -> XgridManager:
@@ -137,6 +138,101 @@ def test_keepalive_worker_reads_device_manager_periodically():
             await manager.aclose()
 
     asyncio.run(run())
+
+
+def test_keepalive_config_reader_job_updates_device_matching_serial(tmp_path):
+    job_applied = asyncio.Event()
+    job_device_names = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"content": {"token": "token"}})
+        if request.url.path == "/api/xbridge/keepalive":
+            return httpx.Response(
+                200,
+                json={
+                    "message": "Keepalive recebido",
+                    "jobs": [
+                        {
+                            "serial_number": "SIMULATOR-0002",
+                            "type": "config_reader",
+                            "data": {
+                                "reader": "SIMULATOR",
+                                "epc_start": "000000000000000000000010",
+                                "tid_start": "e28000000000000000000010",
+                                "send_interval": 2,
+                                "serial_number": "SIMULATOR-0002",
+                                "start_reading": True,
+                            },
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(200, json={"ok": True})
+
+    async def run():
+        device_manager = DeviceManager(devices_path=str(tmp_path))
+        await device_manager.create_device_config(
+            "simulator_one",
+            {"READER": "SIMULATOR", "SERIAL_NUMBER": "SIMULATOR-0001", "EXTRA": "preserve"},
+        )
+        await device_manager.create_device_config(
+            "simulator_two",
+            {"READER": "SIMULATOR", "SERIAL_NUMBER": "SIMULATOR-0002", "SEND_INTERVAL": 1},
+        )
+
+        original_update = device_manager.update_device_config
+
+        async def track_update(name, data):
+            job_device_names.append(name)
+            result = await original_update(name, data)
+            job_applied.set()
+            return result
+
+        device_manager.update_device_config = track_update
+        manager = await _manager(
+            handler,
+            xbridge_config=XbridgeConfig(
+                device_manager=device_manager,
+                keepalive_interval=10,
+            ),
+        )
+        try:
+            await manager.start_xbridge()
+            await asyncio.wait_for(job_applied.wait(), timeout=1)
+
+            updated = device_manager.get_device_config("simulator_two")
+            unchanged = device_manager.get_device_config("simulator_one")
+            assert job_device_names == ["simulator_two"]
+            assert updated is not None
+            assert updated["send_interval"] == 2
+            assert updated["epc_start"] == "000000000000000000000010"
+            assert unchanged is not None
+            assert unchanged["extra"] == "preserve"
+        finally:
+            await manager.aclose()
+
+    asyncio.run(run())
+
+
+def test_unknown_keepalive_job_type_is_logged_and_skipped(caplog):
+    async def unused_sender(_payload):
+        return None
+
+    async def run():
+        device_manager = DeviceManager(devices_path="")
+        bridge = Xbridge(
+            XbridgeConfig(device_manager=device_manager, keepalive_interval=10),
+            send_tags=unused_sender,
+            send_keepalive=unused_sender,
+        )
+
+        assert bridge.device_manager is device_manager
+        assert "config_reader" in bridge._job_handlers
+        await bridge._handle_keepalive_jobs({"jobs": [{"type": "future_job"}]})
+
+    asyncio.run(run())
+    assert "Nenhum handler registrado para job Xbridge" in caplog.text
 
 
 def test_plain_xgrid_does_not_batch_or_start_xbridge():

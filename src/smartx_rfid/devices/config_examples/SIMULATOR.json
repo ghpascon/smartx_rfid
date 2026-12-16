@@ -4,9 +4,5 @@
     "send_interval": 1.0,
     "epc_start": "000000000000000000000001",
     "tid_start": "e28000000000000000000001",
-    "serial_number": "SIMULATOR-0001",
-    "_comment": "Keys starting with _ are ignored. Remove the _ to enable the option.",
-    "_epc_len": 24,
-    "_tid_len": 24,
-    "_gpi_start": false
+    "serial_number": "SIMULATOR-0001"
 }

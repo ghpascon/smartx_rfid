@@ -398,6 +398,18 @@ class DeviceManager:
     def get_device(self, name: str):
         return next((d for d in self.devices if d.name == name), None)
 
+    def get_device_name_by_serial(self, serial_number: str) -> Optional[str]:
+        """Return the configured device name matching a runtime serial number."""
+        if not isinstance(serial_number, str) or not serial_number.strip():
+            return None
+
+        requested_serial = serial_number.strip().casefold()
+        for device in self.devices:
+            device_serial = getattr(device, "serial_number", None)
+            if isinstance(device_serial, str) and device_serial.strip().casefold() == requested_serial:
+                return device.name
+        return None
+
     def get_device_config(self, name: str) -> Optional[dict]:
         filepath = os.path.join(self._devices_path, f"{name}.json")
         try:

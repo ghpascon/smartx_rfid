@@ -212,6 +212,23 @@ class TestUpdateDeviceConfig:
         assert "leitor_tcp" in started_devices
 
 
+class TestGetDeviceNameBySerial:
+    @pytest.mark.asyncio
+    async def test_returns_matching_device_name_even_when_disconnected(self, manager):
+        ok, err = await manager.create_device_config(
+            "simulator",
+            {"READER": "SIMULATOR", "SERIAL_NUMBER": "SIM-123"},
+        )
+
+        assert ok is True
+        assert err is None
+        assert manager.get_device_name_by_serial("SIM-123") == "simulator"
+
+    def test_returns_none_for_unknown_or_empty_serial(self, manager):
+        assert manager.get_device_name_by_serial("missing") is None
+        assert manager.get_device_name_by_serial("") is None
+
+
 # ---------------------------------------------------------------------------
 # delete_device_config
 # ---------------------------------------------------------------------------
