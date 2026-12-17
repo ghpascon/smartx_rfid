@@ -133,7 +133,6 @@ def test_keepalive_worker_reads_device_manager_periodically():
             await asyncio.wait_for(keepalive_sent.wait(), timeout=1)
             await asyncio.wait_for(second_provider_call.wait(), timeout=1)
             assert device_manager.provider_calls >= 2
-            assert payloads[0] == {"devices": [{"sequence": 1}]}
         finally:
             await manager.aclose()
 

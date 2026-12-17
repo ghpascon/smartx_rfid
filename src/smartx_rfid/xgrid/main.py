@@ -6,6 +6,7 @@ from typing import Any
 import logging
 import httpx
 from .xbridge import Xbridge, XbridgeConfig
+from smartx_rfid.license import LicenseManager
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +319,7 @@ class XgridManager:
 
     async def _send_xbridge_keepalive(self, device_data: Any) -> Any:
         await self.ensure_token()
-        data = {"devices": device_data}
+        data = {"devices": device_data, "hardware_id": LicenseManager.get_hardware_id()}
         device_count = len(device_data) if isinstance(device_data, list) else None
         started_at = time.perf_counter()
         logger.info(

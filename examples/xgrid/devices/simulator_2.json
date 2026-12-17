@@ -4,5 +4,5 @@
   "tid_start": "e28000000000000000000001",
   "send_interval": 0.75,
   "serial_number": "SIMULATOR-0002",
-  "start_reading": true
+  "start_reading": false
 }
