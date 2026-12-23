@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+import json
 import time
 from typing import Any
 import logging
@@ -11,6 +12,52 @@ from .xbridge import Xbridge, XbridgeConfig
 from smartx_rfid.license import LicenseManager
 
 logger = logging.getLogger(__name__)
+
+
+class XgridAPIError(httpx.HTTPStatusError):
+    """HTTP error returned by Xgrid, with the response body available as data."""
+
+    def __init__(self, response: httpx.Response):
+        try:
+            self.error_data: Any = response.json()
+        except (ValueError, UnicodeDecodeError):
+            self.error_data = response.text.strip() or None
+
+        self.status_code = response.status_code
+        error_message = self.error_data
+        if isinstance(self.error_data, dict):
+            error_message = (
+                self.error_data.get("error")
+                or self.error_data.get("detail")
+                or self.error_data.get("message")
+                or self.error_data
+            )
+        if not isinstance(error_message, str):
+            error_message = json.dumps(error_message, ensure_ascii=False, default=str)
+        self.message = error_message or response.reason_phrase or "Erro sem detalhes"
+
+        summary = self.message
+        conflicts = self.error_data.get("conflicts") if isinstance(self.error_data, dict) else None
+        if isinstance(conflicts, list):
+            summary += f" ({len(conflicts)} conflito(s))"
+        if len(summary) > 500:
+            summary = f"{summary[:500]}... (truncated)"
+
+        super().__init__(
+            f"Xgrid API returned HTTP {self.status_code}: {summary}",
+            request=response.request,
+            response=response,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-ready error body while preserving fields from Xgrid."""
+        if isinstance(self.error_data, dict):
+            return {**self.error_data, "status_code": self.status_code}
+        return {
+            "status_code": self.status_code,
+            "error": self.message,
+            "details": self.error_data,
+        }
 
 
 class XgridManager:
@@ -134,12 +181,13 @@ class XgridManager:
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
             logger.error(
-                "Xgrid login rejected: user=%s status=%d elapsed=%.3fs",
+                "Xgrid login rejected: user=%s status=%d error=%s elapsed=%.3fs",
                 self.user,
                 exc.response.status_code,
+                XgridAPIError(exc.response).message,
                 time.perf_counter() - started_at,
             )
-            raise
+            raise XgridAPIError(exc.response) from exc
         except httpx.RequestError as exc:
             logger.error(
                 "Xgrid login transport failure: url=%s user=%s error=%s: %s",
@@ -242,15 +290,22 @@ class XgridManager:
             )
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
+            response_body = exc.response.text.strip()
+            if not response_body:
+                response_body = "<empty>"
+            elif len(response_body) > 1000:
+                response_body = f"{response_body[:1000]}... (truncated)"
             if 400 <= exc.response.status_code < 500:
                 logger.warning(
-                    "Xgrid request failed with HTTP %d: %s %s",
+                    "Xgrid request failed with HTTP %d: %s %s response=%s",
                     exc.response.status_code,
                     method,
                     path,
+                    response_body,
                 )
-                self._invalidate_token(token)
-            raise
+                if exc.response.status_code == httpx.codes.UNAUTHORIZED:
+                    self._invalidate_token(token)
+            raise XgridAPIError(exc.response) from exc
 
         if response.status_code == httpx.codes.NO_CONTENT or not response.content:
             return None

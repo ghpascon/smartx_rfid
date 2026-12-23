@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from smartx_rfid.devices import DeviceManager
-from smartx_rfid.xgrid import XbridgeConfig, XgridManager
+from smartx_rfid.xgrid import XbridgeConfig, XgridAPIError, XgridManager
 from smartx_rfid.xgrid.xbridge import Xbridge
 
 
@@ -73,26 +73,42 @@ def test_xbridge_retries_transient_payload_failure():
     asyncio.run(run())
 
 
-def test_tag_422_logs_server_validation_details(caplog):
+def test_tag_409_exposes_structured_server_error(caplog):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/auth/login":
             return httpx.Response(200, json={"content": {"token": "token"}})
         return httpx.Response(
-            422,
-            json={"detail": [{"loc": ["body", 0, "epc"], "msg": "field required"}]},
+            409,
+            json={
+                "error": "Um ou mais EPCs já estão registrados em outra conferência desta empresa",
+                "conflicts": [
+                    {"epc": "300000000000000000000001", "conference_id": "CONF-ANTIGA-01"},
+                    {"epc": "300000000000000000000002", "conference_id": "CONF-ANTIGA-02"},
+                ],
+            },
         )
 
     async def run():
         manager = await _manager(handler)
         try:
-            with pytest.raises(httpx.HTTPStatusError):
+            with pytest.raises(XgridAPIError) as error:
                 await manager.xbridge_tags({"tid": "missing-epc"})
+            assert "2 conflito(s)" in str(error.value)
+            assert error.value.error_data["conflicts"][0]["conference_id"] == "CONF-ANTIGA-01"
+            assert error.value.to_dict() == {
+                "error": "Um ou mais EPCs já estão registrados em outra conferência desta empresa",
+                "conflicts": [
+                    {"epc": "300000000000000000000001", "conference_id": "CONF-ANTIGA-01"},
+                    {"epc": "300000000000000000000002", "conference_id": "CONF-ANTIGA-02"},
+                ],
+                "status_code": 409,
+            }
         finally:
             await manager.aclose()
 
     asyncio.run(run())
-    assert "Xbridge tag batch rejected: status=422" in caplog.text
-    assert "field required" in caplog.text
+    assert "Xbridge tag batch rejected: status=409" in caplog.text
+    assert "Um ou mais EPCs já estão registrados" in caplog.text
 
 
 def test_keepalive_worker_reads_device_manager_periodically():

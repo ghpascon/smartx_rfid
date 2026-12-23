@@ -1,2 +1,2 @@
-from .main import XgridManager
+from .main import XgridAPIError, XgridManager
 from .xbridge import XbridgeConfig
