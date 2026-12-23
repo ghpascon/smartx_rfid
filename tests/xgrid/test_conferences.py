@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 
 import httpx
 
@@ -27,7 +28,13 @@ def test_conference_expected_and_readings_routes():
             expected = await manager.get_conference_expected("CONF-001")
             result = await manager.submit_conference_readings(
                 "CONF-001",
-                [{"epc": "3034257BF7194E4000000001", "tid": "E200001"}],
+                [
+                    {
+                        "epc": "3034257BF7194E4000000001",
+                        "tid": "E200001",
+                        "read_at": datetime(2026, 12, 23, 12, 30, tzinfo=timezone.utc),
+                    }
+                ],
             )
 
             assert expected == {"conference_id": "CONF-001", "products": []}
@@ -37,7 +44,9 @@ def test_conference_expected_and_readings_routes():
                 "/api/conferences/CONF-001/expected",
                 "/api/conferences/CONF-001/readings",
             ]
-            assert calls[1].read() == (b'{"tags":[{"epc":"3034257BF7194E4000000001","tid":"E200001"}]}')
+            assert calls[1].read() == (
+                b'{"tags":[{"epc":"3034257BF7194E4000000001","tid":"E200001","read_at":"2026-12-23T12:30:00+00:00"}]}'
+            )
         finally:
             await manager.aclose()
 

@@ -6,6 +6,7 @@ from typing import Any
 import logging
 from urllib.parse import quote
 import httpx
+from fastapi.encoders import jsonable_encoder
 from .xbridge import Xbridge, XbridgeConfig
 from smartx_rfid.license import LicenseManager
 
@@ -235,7 +236,7 @@ class XgridManager:
                 method,
                 path.lstrip("/"),
                 params=params,
-                json=json,
+                json=jsonable_encoder(json),
                 headers=headers,
                 **kwargs,
             )
