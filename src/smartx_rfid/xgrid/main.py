@@ -326,18 +326,23 @@ class XgridManager:
         encoded_id = quote(conference_id, safe="")
         return await self._request("GET", f"api/conferences/{encoded_id}/expected")
 
-    async def submit_conference_readings(self, conference_id: str, epcs: list[str]) -> Any:
-        """Envia os EPCs lidos e retorna o resultado da conferência.
+    async def submit_conference_readings(
+        self,
+        conference_id: str,
+        tags: list[dict[str, Any]],
+    ) -> Any:
+        """Envia as tags lidas como uma lista de objetos.
 
-        Envie a lista completa coletada nesta tentativa: ela substitui leituras
-        anteriores, não é acumulada com elas. Use uma lista vazia (``[]``) para
-        registrar uma tentativa sem etiquetas.
+        Envie a lista completa coletada nesta tentativa; o payload enviado terá
+        o formato ``{"tags": [{...}]}``. A lista substitui leituras anteriores,
+        não é acumulada com elas. Use uma lista vazia (``[]``) para registrar
+        uma tentativa sem etiquetas.
         """
         encoded_id = quote(conference_id, safe="")
         return await self._request(
             "POST",
             f"api/conferences/{encoded_id}/readings",
-            json={"epcs": epcs},
+            json={"tags": tags},
         )
 
     # XBRIDGE ENDPOINTS
