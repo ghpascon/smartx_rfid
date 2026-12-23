@@ -4,6 +4,7 @@ from email.utils import parsedate_to_datetime
 import time
 from typing import Any
 import logging
+from urllib.parse import quote
 import httpx
 from .xbridge import Xbridge, XbridgeConfig
 from smartx_rfid.license import LicenseManager
@@ -288,6 +289,44 @@ class XgridManager:
     # Test auth
     async def test_auth(self) -> bool:
         return await self._request("GET", "api/auth/me")
+
+    # RFID CONFERENCES
+    async def get_conference_expected(self, conference_id: str) -> Any:
+        """Busca os produtos e as quantidades esperadas para uma conferência.
+
+        Use antes de iniciar a coleta. A API responde 409 se a conferência já
+        estiver concluída e 404 se ela não existir na empresa do usuário.
+
+        Exemplo de retorno:
+        {
+            "conference_id": "CONF-EXEMPLO-001",
+            "mode": "gtin",
+            "status": "pending",
+            "products": [
+                {
+                    "product_code": "0123456789012",
+                    "expected_quantity": 12,
+                    "status": "pending",
+                }
+            ],
+        }
+        """
+        encoded_id = quote(conference_id, safe="")
+        return await self._request("GET", f"api/conferences/{encoded_id}/expected")
+
+    async def submit_conference_readings(self, conference_id: str, epcs: list[str]) -> Any:
+        """Envia os EPCs lidos e retorna o resultado da conferência.
+
+        Envie a lista completa coletada nesta tentativa: ela substitui leituras
+        anteriores, não é acumulada com elas. Use uma lista vazia (``[]``) para
+        registrar uma tentativa sem etiquetas.
+        """
+        encoded_id = quote(conference_id, safe="")
+        return await self._request(
+            "POST",
+            f"api/conferences/{encoded_id}/readings",
+            json={"epcs": epcs},
+        )
 
     # XBRIDGE ENDPOINTS
     async def _send_xbridge_tags(self, tags: list[dict[str, Any]]) -> Any:
