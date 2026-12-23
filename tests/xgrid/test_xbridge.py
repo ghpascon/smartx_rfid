@@ -253,3 +253,27 @@ def test_plain_xgrid_does_not_batch_or_start_xbridge():
             await manager.aclose()
 
     asyncio.run(run())
+
+
+def test_xbridge_tag_upload_can_be_disabled():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    async def run():
+        manager = await _manager(
+            handler,
+            xbridge_config=XbridgeConfig(send_tags=False),
+        )
+        try:
+            assert await manager.xbridge_tags({"epc": "not-uploaded"}) is False
+            await manager.start_xbridge()
+            assert requests == []
+            assert manager._xbridge is not None
+            assert manager._xbridge._tags_task is None
+        finally:
+            await manager.aclose()
+
+    asyncio.run(run())

@@ -18,8 +18,13 @@ JobHandler = Callable[[dict[str, Any]], Awaitable[None]]
 
 @dataclass(slots=True)
 class XbridgeConfig:
-    """Optional Xbridge batching, keepalive, and retry settings for Xgrid."""
+    """Optional Xbridge batching, keepalive, and retry settings for Xgrid.
 
+    Set ``send_tags=False`` when tags will be handled through other actions;
+    keepalive configuration continues to work independently.
+    """
+
+    send_tags: bool = True
     batch_limit: int = 100
     tags_batch_time: float = 3.0
     device_manager: DeviceManager | None = None
@@ -81,8 +86,10 @@ class Xbridge:
 
             created_tasks: list[asyncio.Task[None]] = []
             try:
-                tags_task = asyncio.create_task(self._supervise(self._tags_worker, "tags"))
-                created_tasks.append(tags_task)
+                tags_task = None
+                if self.config.send_tags:
+                    tags_task = asyncio.create_task(self._supervise(self._tags_worker, "tags"))
+                    created_tasks.append(tags_task)
                 keepalive_task = None
                 if self.device_manager is not None and self.config.keepalive_interval is not None:
                     keepalive_task = asyncio.create_task(self._supervise(self._keepalive_worker, "keepalive"))
@@ -101,13 +108,16 @@ class Xbridge:
             self._keepalive_task = keepalive_task
             self._started = True
             logger.info(
-                "Xbridge started: batch_limit=%d tags_batch_time=%.1fs keepalive=%s",
+                "Xbridge started: send_tags=%s batch_limit=%d tags_batch_time=%.1fs keepalive=%s",
+                self.config.send_tags,
                 self.config.batch_limit,
                 self.config.tags_batch_time,
                 f"every {self.config.keepalive_interval}s" if keepalive_task is not None else "disabled",
             )
 
     async def add_tags(self, tags: dict[str, Any] | list[dict[str, Any]]) -> int:
+        if not self.config.send_tags:
+            return 0
         normalized = [tags] if isinstance(tags, dict) else tags
         if not isinstance(normalized, list) or not all(isinstance(tag, dict) for tag in normalized):
             raise TypeError("tags precisa ser um dict ou uma lista de dicts")

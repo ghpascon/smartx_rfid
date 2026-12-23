@@ -299,14 +299,26 @@ class XgridManager:
 
         Exemplo de retorno:
         {
-            "conference_id": "CONF-EXEMPLO-001",
+            "conference_id": "1001",
             "mode": "gtin",
-            "status": "pending",
+            "status": "sku_mismatch",
             "products": [
                 {
-                    "product_code": "0123456789012",
-                    "expected_quantity": 12,
-                    "status": "pending",
+                    "product_code": "07841772221218",
+                    "expected_quantity": 10,
+                    "model": {
+                        "name": "Camisa preta",
+                        "description": "camisa preta m",
+                        "sku": "Smtx4321$",
+                        "matched_by": "codigo_auxiliar",
+                    },
+                    "status": "missing",
+                },
+                {
+                    "product_code": "80614141123458",
+                    "expected_quantity": 10,
+                    "model": None,
+                    "status": "missing",
                 }
             ],
         }
@@ -386,7 +398,14 @@ class XgridManager:
         return result
 
     async def xbridge_tags(self, tags: list[dict[str, Any]] | dict[str, Any]) -> Any:
-        """Queue tags for batching, or send them immediately without Xbridge config."""
+        """Queue tags for batching, or send them immediately without Xbridge config.
+
+        Set ``XbridgeConfig(send_tags=False)`` to disable automatic tag uploads;
+        in that mode this method returns ``False`` without authenticating or sending.
+        """
+        if self.xbridge_config is not None and not self.xbridge_config.send_tags:
+            logger.info("Xbridge tag upload skipped: send_tags=False")
+            return False
         normalized = [tags] if isinstance(tags, dict) else tags
         if not isinstance(normalized, list) or not all(isinstance(tag, dict) for tag in normalized):
             raise TypeError("tags precisa ser um dict ou uma lista de dicts")
