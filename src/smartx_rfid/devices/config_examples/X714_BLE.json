@@ -3,6 +3,8 @@
   "CONNECTION_TYPE": "BLE",
   "BLE_NAME": "SMTX",
   "BUZZER": true,
+  "BUZZER_PWM": true,
+  "BUZZER_FREQ": 2700,
   "SESSION": 1,
   "START_READING": true,
   "GPI_START": false,
