@@ -116,3 +116,11 @@ class CatalogAPI(XgridEndpointMixin):
     async def get_model_by_aux_code(self, code: str) -> Any:
         """Busca modelo por um código auxiliar cadastrado."""
         return await self._request("GET", f"api/models/get_model_by_aux_code/{quote(code, safe='')}")
+
+    async def get_statuses(self, limit: int = 100, offset: int = 0) -> Any:
+        """Lista status."""
+        return await self._request(
+            "GET",
+            "api/statuses/get_statuses",
+            params={"limit": limit, "offset": offset},
+        )
