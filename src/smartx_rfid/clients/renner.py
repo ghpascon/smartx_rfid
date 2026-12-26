@@ -14,7 +14,7 @@ def renner_get_epc_from_sku(sku: str, serial=1) -> str:
         raise ValueError("SKU must fit in 12 hexadecimal characters")
     if not 0 <= serial_value < 16**8:
         raise ValueError("Serial must fit in 8 hexadecimal characters")
-    return f"0000{sku_value:012x}{serial_value:08x}"
+    return f"3be0{sku_value:012x}{serial_value:08x}"
 
 
 def renner_serialize_epc_by_address(address: str) -> str:

@@ -21,7 +21,7 @@ class TestRennerSku:
     def test_get_epc_from_sku_with_serial(self):
         epc = renner_get_epc_from_sku("41214356835904", serial=0x1A85)
 
-        assert epc == "0000257bf7194e4000001a85"
+        assert epc == "3be0257bf7194e4000001a85"
         assert len(epc) == 24
         assert get_renner_sku(epc) == "41214356835904"
 
