@@ -1,7 +1,7 @@
 from pyepc import SGTIN
 
 
-def get_epc_from_gtin(self, gtin: str, serial: int, company_prefix_length: int = 7):
+def get_epc_from_gtin(gtin: str, serial: int, company_prefix_length: int = 7):
     try:
         epc = SGTIN.from_sgtin(gtin, serial, company_prefix_length).encode().lower()
     except Exception as e:
