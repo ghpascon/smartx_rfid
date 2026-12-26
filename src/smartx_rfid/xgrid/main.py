@@ -8,6 +8,9 @@ import logging
 from urllib.parse import quote
 import httpx
 from fastapi.encoders import jsonable_encoder
+from .catalog import CatalogAPI
+from .encoding_rules import EncodingRulesAPI
+from .objects import ObjectsAPI
 from .xbridge import Xbridge, XbridgeConfig
 from smartx_rfid.license import LicenseManager
 
@@ -60,7 +63,7 @@ class XgridAPIError(httpx.HTTPStatusError):
         }
 
 
-class XgridManager:
+class XgridManager(CatalogAPI, ObjectsAPI, EncodingRulesAPI):
     def __init__(
         self,
         url: str,

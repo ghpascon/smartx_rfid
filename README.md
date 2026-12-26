@@ -182,6 +182,12 @@ For arbitrary payloads, use:
 await webhook.post(payload={"anything": "you need"})
 ```
 
+## XGRID API Client
+
+`smartx_rfid.xgrid.XgridManager` provides authenticated catalog, object, and encoding-rule
+operations. See the [XGRID client guide](docs/xgrid_api_client.md) for available methods,
+parameters, payload types, and request/response examples.
+
 ## Database Example
 
 ```python
@@ -241,12 +247,14 @@ The examples folder includes:
 - examples/license
 - examples/smtx_db
 - examples/utils
+- examples/xgrid
 
 Run examples with:
 
 ```bash
 python examples/devices/RFID/X714_SERIAL.py
 python examples/db/showcase.py
+poetry run python examples/xgrid/xgrid_routes_demo.py
 ```
 
 ## Running Tests
