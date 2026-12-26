@@ -27,11 +27,11 @@ async def test_catalog_calls_use_openapi_routes_and_query_parameters():
 
     manager = await make_manager(handler)
     try:
-        await manager.get_branches(limit=40, offset=10, company_id=2)
+        await manager.get_branches(limit=40, offset=10)
         await manager.get_models(category_id=3, limit=25, offset=5)
 
         assert requests[0].url.path == "/api/branches/get_branches"
-        assert dict(requests[0].url.params) == {"limit": "40", "offset": "10", "company_id": "2"}
+        assert dict(requests[0].url.params) == {"limit": "40", "offset": "10"}
         assert requests[1].url.path == "/api/models/get_models"
         assert dict(requests[1].url.params) == {"category_id": "3", "limit": "25", "offset": "5"}
     finally:
@@ -59,6 +59,7 @@ async def test_object_page_omits_none_filters_and_keeps_false_boolean():
             "limit": "25",
             "offset": "0",
         }
+        assert "company_id" not in requests[0].url.params
     finally:
         await manager.aclose()
 

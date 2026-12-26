@@ -11,40 +11,37 @@ class CatalogAPI(XgridEndpointMixin):
         self,
         limit: int = 100,
         offset: int = 0,
-        company_id: int | None = None,
     ) -> Any:
         """Lista filiais visíveis para o usuário.
 
         Args:
             limit: Máximo de resultados (1–500; padrão 100).
             offset: Quantos registros ignorar (padrão 0).
-            company_id: Filtra por empresa quando permitido; não é uma rota de
-                administração de empresas.
-
         Exemplo de item retornado: ``{"id": 5, "name": "Principal",
         "description": null}``.
         """
         return await self._request(
             "GET",
             "api/branches/get_branches",
-            params=self._clean_params({"limit": limit, "offset": offset, "company_id": company_id}),
+            params={"limit": limit, "offset": offset},
         )
 
-    async def get_locations(self, limit: int = 100, offset: int = 0) -> Any:
+    async def get_locations(self, branch_id: int | None = None, limit: int = 100, offset: int = 0) -> Any:
         """Lista locais acessíveis ao usuário.
 
         Args:
+            branch_id: ID da filial (opcional).
             limit: Máximo de resultados (1–500; padrão 100).
             offset: Quantos registros ignorar (padrão 0).
 
         Exemplo de item retornado: ``{"id": 10, "name": "Sala", "description": null,
-        "branch_id": 5, "branch_name": "Principal", "company_id": 2,
+        "branch_id": 5, "branch_name": "Principal",
         "latitude": -23.6415, "longitude": -46.6652}``.
         """
         return await self._request(
             "GET",
             "api/locations/get_locations",
-            params={"limit": limit, "offset": offset},
+            params=self._clean_params({"branch_id": branch_id, "limit": limit, "offset": offset}),
         )
 
     async def get_location_by_id(self, location_id: int) -> Any:

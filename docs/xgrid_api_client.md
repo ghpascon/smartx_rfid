@@ -22,20 +22,20 @@ async with XgridManager(
 Todos os limites são opcionais (limite 1–500; `offset` inicia em 0). Os métodos
 retornam a lista ou o objeto devolvido diretamente pelo endpoint.
 
-| Método                                                           | Argumentos                                                      | Rota                                                                                       |
-| ---------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `get_branches(limit=100, offset=0, company_id=None)`             | Paginação e filtro opcional por ID de empresa, quando permitido | `GET /api/branches/get_branches`                                                           |
-| `get_locations(limit=100, offset=0)`                             | Paginação                                                       | `GET /api/locations/get_locations`                                                         |
-| `get_location_by_id(location_id)`                                | ID do local                                                     | `GET /api/locations/get_location_by_id/{location_id}`                                      |
-| `get_location_by_name(name)`                                     | Nome do local                                                   | `GET /api/locations/get_locations_by_name/{name}`                                          |
-| `get_categories(limit=100, offset=0)`                            | Paginação                                                       | `GET /api/categories/get_categories`                                                       |
-| `get_category_by_id(category_id)` / `get_category_by_name(name)` | ID ou nome                                                      | `GET /api/categories/get_category_by_id/{category_id}` / `.../get_category_by_name/{name}` |
-| `get_models(category_id=None, limit=100, offset=0)`              | Filtra modelos por categoria e pagina                           | `GET /api/models/get_models`                                                               |
-| `get_model_by_id(model_id)`                                      | ID do modelo                                                    | `GET /api/models/get_model_by_id/{model_id}`                                               |
-| `get_model_by_name(name)`                                        | Nome                                                            | `GET /api/models/get_model_by_name/{name}`                                                 |
-| `get_model_by_sku(sku)`                                          | SKU                                                             | `GET /api/models/get_model_by_sku/{sku}`                                                   |
-| `get_model_by_code(code)`                                        | SKU ou código auxiliar                                          | `GET /api/models/get_model_by_code/{code}`                                                 |
-| `get_model_by_aux_code(code)`                                    | Código auxiliar                                                 | `GET /api/models/get_model_by_aux_code/{code}`                                             |
+| Método                                                           | Argumentos                            | Rota                                                                                       |
+| ---------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `get_branches(limit=100, offset=0)`                              | Paginação                             | `GET /api/branches/get_branches`                                                           |
+| `get_locations(limit=100, offset=0)`                             | Paginação                             | `GET /api/locations/get_locations`                                                         |
+| `get_location_by_id(location_id)`                                | ID do local                           | `GET /api/locations/get_location_by_id/{location_id}`                                      |
+| `get_location_by_name(name)`                                     | Nome do local                         | `GET /api/locations/get_locations_by_name/{name}`                                          |
+| `get_categories(limit=100, offset=0)`                            | Paginação                             | `GET /api/categories/get_categories`                                                       |
+| `get_category_by_id(category_id)` / `get_category_by_name(name)` | ID ou nome                            | `GET /api/categories/get_category_by_id/{category_id}` / `.../get_category_by_name/{name}` |
+| `get_models(category_id=None, limit=100, offset=0)`              | Filtra modelos por categoria e pagina | `GET /api/models/get_models`                                                               |
+| `get_model_by_id(model_id)`                                      | ID do modelo                          | `GET /api/models/get_model_by_id/{model_id}`                                               |
+| `get_model_by_name(name)`                                        | Nome                                  | `GET /api/models/get_model_by_name/{name}`                                                 |
+| `get_model_by_sku(sku)`                                          | SKU                                   | `GET /api/models/get_model_by_sku/{sku}`                                                   |
+| `get_model_by_code(code)`                                        | SKU ou código auxiliar                | `GET /api/models/get_model_by_code/{code}`                                                 |
+| `get_model_by_aux_code(code)`                                    | Código auxiliar                       | `GET /api/models/get_model_by_aux_code/{code}`                                             |
 
 Exemplos aproximados de valores retornados:
 
@@ -59,7 +59,7 @@ Exemplos aproximados de valores retornados:
 
 `get_objects_page()` aceita filtros combináveis:
 
-- `model_id`, `category_id`, `location_id`, `company_id`, `branch_id`, `status_id`: IDs opcionais.
+- `model_id`, `category_id`, `location_id`, `branch_id`, `status_id`: IDs opcionais.
 - `no_status`: apenas objetos sem status (padrão `False`).
 - `q`: busca textual opcional (máximo 128 caracteres).
 - `unseen_days`: objetos não vistos há N dias (0–3650).
