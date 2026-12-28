@@ -133,7 +133,7 @@ async def test_encoding_rule_routes_send_expected_payload():
 
 
 @pytest.mark.asyncio
-async def test_register_by_rule_sends_only_device_serial_and_tags():
+async def test_register_by_rule_sends_code_and_tags():
     requests = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -143,15 +143,12 @@ async def test_register_by_rule_sends_only_device_serial_and_tags():
     manager = await make_manager(handler)
     tags = [{"epc": "3034257bf7194e4000000001", "tid": "e2801191a5030060"}]
     try:
-        result = await manager.register_by_rule("READER-DOCA-01", tags)
+        result = await manager.register_by_rule("7891234567890", tags)
 
         assert result == {"created_count": 1, "tags": []}
         assert requests[0].method == "POST"
         assert requests[0].url.path == "/api/devices/register_by_rule"
-        assert json.loads(requests[0].content) == {
-            "device_serial_number": "READER-DOCA-01",
-            "tags": tags,
-        }
+        assert json.loads(requests[0].content) == {"code": "7891234567890", "tags": tags}
     finally:
         await manager.aclose()
 

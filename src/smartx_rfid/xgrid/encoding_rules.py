@@ -58,3 +58,55 @@ class EncodingRulesAPI(XgridEndpointMixin):
     async def delete_encoding_rule(self, rule_id: int) -> Any:
         """Remove uma regra de codificação pelo ID."""
         return await self._request("DELETE", f"api/encoding_rules/delete_encoding_rule/{rule_id}")
+
+    async def register_by_rule(self, code: str, tags: list[dict[str, Any]]) -> Any:
+        """Cadastra tags RFID desconhecidas usando as regras configuradas no XGRID.
+
+        O XGRID resolve o modelo e a regra pelo ``code``. O payload enviado
+        contém o código e a lista ``tags``.
+
+                Exemplo de retorno:
+
+                .. code-block:: json
+
+                        {
+                            "message": "Tags cadastradas pelas regras de codificação",
+                            "device": "SMTX-F49CF78FCBA4",
+                            "devices": ["SMTX-F49CF78FCBA4"],
+                            "rule": {"id": 1, "code": "07841772221216", "encoding_type": "gtin", "model_id": 3},
+                            "rules": [
+                                {"id": 1, "code": "07841772221216", "encoding_type": "gtin", "model_id": 3}
+                            ],
+                            "action": {
+                                "id": 30,
+                                "name": "Encoding",
+                                "device_serial_number": "SMTX-F49CF78FCBA4"
+                            },
+                            "actions": [
+                                {
+                                    "id": 30,
+                                    "name": "Encoding",
+                                    "device_serial_number": "SMTX-F49CF78FCBA4"
+                                }
+                            ],
+                            "created_count": 1,
+                            "tags": [
+                                {
+                                    "epc": "000000000000000000000234",
+                                    "code": "07841772221216",
+                                    "tid": null,
+                                    "device_serial_number": "SMTX-F49CF78FCBA4",
+                                    "action_id": 30,
+                                    "object_id": 185,
+                                    "model_id": 3,
+                                    "rule_id": 1,
+                                    "status": "created"
+                                }
+                            ]
+                        }
+        """
+        return await self._request(
+            "POST",
+            "api/devices/register_by_rule",
+            json={"code": code, "tags": tags},
+        )
