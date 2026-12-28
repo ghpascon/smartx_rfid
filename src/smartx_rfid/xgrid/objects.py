@@ -106,6 +106,26 @@ class ObjectsAPI(XgridEndpointMixin):
         """
         return await self._request("POST", "api/objects/add_bulk", json=objects)
 
+    async def register_by_rule(
+        self,
+        device_serial_number: str,
+        tags: list[dict[str, Any]],
+    ) -> Any:
+        """Cadastra tags desconhecidas usando as regras e a ação configuradas no XGRID.
+
+        O XGRID resolve o modelo de cada EPC. O cliente envia apenas o serial do
+        dispositivo e as tags; não envia IDs de regra, modelo ou local base.
+
+        Exemplo de retorno: ``{"created_count": 1, "rules": [...],
+        "action": {...}, "tags": [{"epc": "3034257bf7194e4000000001",
+        "object_id": 501, "model_id": 42, "rule_id": 8, "status": "created"}]}``.
+        """
+        return await self._request(
+            "POST",
+            "api/devices/register_by_rule",
+            json={"device_serial_number": device_serial_number, "tags": tags},
+        )
+
     async def update_object(self, object_id: int, payload: ObjectPayload) -> Any:
         """Atualiza um objeto pelo ID, enviando os campos do schema ObjectPayload."""
         return await self._request(

@@ -9,7 +9,7 @@ class EncodingRulesAPI(XgridEndpointMixin):
     """Consulta e manutenção de regras de codificação de produto."""
 
     async def get_encoding_types(self) -> Any:
-        """Lista os tipos suportados pela API, por exemplo ``["gtin", "renner", "rchlo", "split"]``."""
+        """Lista os tipos suportados pela API: ``gtin`` e ``split``."""
         return await self._request("GET", "api/encoding_rules/types")
 
     async def lookup_encoding_rule(self, code: str) -> Any:
@@ -42,7 +42,7 @@ class EncodingRulesAPI(XgridEndpointMixin):
         """Cria uma regra de codificação.
 
         Campos obrigatórios: ``code_type`` (``sku``/``auxiliary``), ``code``,
-        ``encoding_type`` (``gtin``/``renner``/``rchlo``/``split``), ``name`` e
+        ``encoding_type`` (``gtin``/``split``), ``name`` e
         ``model_id``. ``description`` é opcional.
         """
         return await self._request("POST", "api/encoding_rules/add_encoding_rule", json=payload)

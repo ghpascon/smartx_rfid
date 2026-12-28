@@ -2,7 +2,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 
 EncodingCodeType = Literal["sku", "auxiliary"]
-EncodingType = Literal["gtin", "renner", "rchlo", "split"]
+EncodingType = Literal["gtin", "split"]
 
 
 class ObjectPayload(TypedDict):

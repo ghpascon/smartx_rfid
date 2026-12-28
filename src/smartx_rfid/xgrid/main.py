@@ -11,6 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from .catalog import CatalogAPI
 from .encoding_rules import EncodingRulesAPI
 from .objects import ObjectsAPI
+from .volumes import VolumesAPI
 from .xbridge import Xbridge, XbridgeConfig
 from smartx_rfid.license import LicenseManager
 
@@ -63,7 +64,7 @@ class XgridAPIError(httpx.HTTPStatusError):
         }
 
 
-class XgridManager(CatalogAPI, ObjectsAPI, EncodingRulesAPI):
+class XgridManager(CatalogAPI, ObjectsAPI, EncodingRulesAPI, VolumesAPI):
     def __init__(
         self,
         url: str,

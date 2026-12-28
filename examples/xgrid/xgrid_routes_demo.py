@@ -23,7 +23,7 @@ from smartx_rfid.xgrid import (
 
 XGRID_URL = "http://localhost:8000"
 ENCODING_CODE_TYPES = ("sku", "auxiliary")
-ENCODING_TYPES = ("gtin", "renner", "rchlo", "split")
+ENCODING_TYPES = ("gtin", "split")
 
 
 def print_json(value: Any) -> None:

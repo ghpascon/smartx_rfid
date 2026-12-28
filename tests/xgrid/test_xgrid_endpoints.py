@@ -130,3 +130,62 @@ async def test_encoding_rule_routes_send_expected_payload():
         assert json.loads(requests[0].content) == payload
     finally:
         await manager.aclose()
+
+
+@pytest.mark.asyncio
+async def test_register_by_rule_sends_only_device_serial_and_tags():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"created_count": 1, "tags": []})
+
+    manager = await make_manager(handler)
+    tags = [{"epc": "3034257bf7194e4000000001", "tid": "e2801191a5030060"}]
+    try:
+        result = await manager.register_by_rule("READER-DOCA-01", tags)
+
+        assert result == {"created_count": 1, "tags": []}
+        assert requests[0].method == "POST"
+        assert requests[0].url.path == "/api/devices/register_by_rule"
+        assert json.loads(requests[0].content) == {
+            "device_serial_number": "READER-DOCA-01",
+            "tags": tags,
+        }
+    finally:
+        await manager.aclose()
+
+
+@pytest.mark.asyncio
+async def test_encoding_rule_routes_match_documented_paths_and_query_parameters():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    manager = await make_manager(handler)
+    update_payload = {
+        "code_type": "auxiliary",
+        "code": "7891234567890",
+        "encoding_type": "split",
+        "name": "Etiqueta Split",
+    }
+    try:
+        await manager.get_encoding_types()
+        await manager.lookup_encoding_rule("7891234567890")
+        await manager.get_encoding_rules(model_id=42, limit=200, offset=0)
+        await manager.update_encoding_rule(8, update_payload)
+        await manager.delete_encoding_rule(8)
+
+        assert [(request.method, request.url.path) for request in requests] == [
+            ("GET", "/api/encoding_rules/types"),
+            ("GET", "/api/encoding_rules/lookup/7891234567890"),
+            ("GET", "/api/encoding_rules/get_encoding_rules"),
+            ("PUT", "/api/encoding_rules/update_encoding_rule/8"),
+            ("DELETE", "/api/encoding_rules/delete_encoding_rule/8"),
+        ]
+        assert dict(requests[2].url.params) == {"model_id": "42", "limit": "200", "offset": "0"}
+        assert json.loads(requests[3].content) == update_payload
+    finally:
+        await manager.aclose()
