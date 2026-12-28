@@ -70,6 +70,18 @@ class ObjectsAPI(XgridEndpointMixin):
             f"api/objects/get_object_by_unique_code/{quote(unique_code, safe='')}",
         )
 
+    async def get_objects_by_ids(self, object_ids: list[int]) -> Any:
+        """Busca vários objetos pelos IDs; envia a lista de IDs como corpo JSON."""
+        return await self._request("POST", "api/objects/get_objects_by_ids", json=object_ids)
+
+    async def get_objects_by_epcs(self, epcs: list[str]) -> Any:
+        """Busca vários objetos pelas EPCs; envia a lista de EPCs como corpo JSON."""
+        return await self._request("POST", "api/objects/get_objects_by_epcs", json=epcs)
+
+    async def get_objects_by_tids(self, tids: list[str]) -> Any:
+        """Busca vários objetos pelas TIDs; envia a lista de TIDs como corpo JSON."""
+        return await self._request("POST", "api/objects/get_objects_by_tids", json=tids)
+
     async def get_objects_by_unique_codes(self, unique_codes: list[str]) -> Any:
         """Busca vários objetos pelo Código único.
 

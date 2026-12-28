@@ -83,11 +83,20 @@ async def test_object_registration_sends_payload_and_unique_code_list():
     try:
         assert await manager.add_object(payload) == {"ok": True, "id": 12}
         assert await manager.get_objects_by_unique_codes(["A-1", "A-2"]) == {"ok": True, "id": 12}
+        assert await manager.get_objects_by_ids([12, 13]) == {"ok": True, "id": 12}
+        assert await manager.get_objects_by_epcs(["EPC-1", "EPC-2"]) == {"ok": True, "id": 12}
+        assert await manager.get_objects_by_tids(["TID-1", "TID-2"]) == {"ok": True, "id": 12}
 
         assert requests[0].url.path == "/api/objects/add_object"
         assert json.loads(requests[0].content) == payload
         assert requests[1].url.path == "/api/objects/get_objects_by_unique_codes"
         assert json.loads(requests[1].content) == ["A-1", "A-2"]
+        assert requests[2].url.path == "/api/objects/get_objects_by_ids"
+        assert json.loads(requests[2].content) == [12, 13]
+        assert requests[3].url.path == "/api/objects/get_objects_by_epcs"
+        assert json.loads(requests[3].content) == ["EPC-1", "EPC-2"]
+        assert requests[4].url.path == "/api/objects/get_objects_by_tids"
+        assert json.loads(requests[4].content) == ["TID-1", "TID-2"]
     finally:
         await manager.aclose()
 
